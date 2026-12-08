@@ -1,0 +1,23 @@
+{
+  "name": "boll-duel",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "弹射对战小游戏 · 单机回合制弹射对战（学习用途，非官方同人）",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "matter-js": "^0.20.0"
+  },
+  "devDependencies": {
+    "@types/matter-js": "^0.20.2",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.1",
+    "vitest": "^3.2.7"
+  }
+}

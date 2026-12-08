@@ -1,0 +1,10 @@
+node_modules
+dist
+.vite
+*.local
+.DS_Store
+Thumbs.db
+coverage
+shots
+preview.log
+preview.err.log

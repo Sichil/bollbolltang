@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no"
+    />
+    <meta name="theme-color" content="#0d1b2a" />
+    <meta name="description" content="弹射对战小游戏：单机回合制弹射对战，调节角度与力度，借助风向击败 AI。学习用途，非官方同人。" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>弹射对战 · 单机弹射小游戏</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game" aria-label="弹射对战游戏画面"></canvas>
+      <div id="hud" class="hud" aria-live="polite"></div>
+      <div id="screens" class="screens"></div>
+      <div id="debug" class="debug" hidden></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

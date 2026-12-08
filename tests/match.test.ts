@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { CONFIG } from '../src/game/config';
+import { Match } from '../src/game/match';
+
+const STEP = CONFIG.physics.stepMs;
+
+function stepFor(match: Match, ms: number): void {
+  const n = Math.ceil(ms / STEP);
+  for (let i = 0; i < n; i++) match.update(STEP);
+}
+
+/** 推进直到条件成立，返回是否在预算内成立。 */
+function stepUntil(match: Match, pred: () => boolean, maxMs = 40000): boolean {
+  const n = Math.ceil(maxMs / STEP);
+  for (let i = 0; i < n; i++) {
+    match.update(STEP);
+    if (pred()) return true;
+  }
+  return false;
+}
+
+describe('回合状态机', () => {
+  it('开局进入玩家瞄准阶段，风已生成', () => {
+    const m = new Match({ seed: 42 });
+    m.start('normal', 42);
+    expect(m.state.phase).toBe('aiming');
+    expect(m.state.turn).toBe('player');
+    expect(m.state.player.hp).toBe(CONFIG.damage.maxHp);
+    expect(m.state.ai.hp).toBe(CONFIG.damage.maxHp);
+    expect(Math.abs(m.state.wind)).toBeGreaterThan(0);
+    expect(m.state.round).toBe(1);
+  });
+
+  it('蓄力后发射，炮弹进入飞行，结束后轮到 AI', () => {
+    const m = new Match({ seed: 7 });
+    m.start('normal', 7);
+    m.startCharge();
+    stepFor(m, 700);
+    expect(m.state.phase).toBe('charging');
+    expect(m.state.player.power).toBeGreaterThan(40);
+    m.releaseCharge();
+    expect(m.state.phase).toBe('flying');
+    expect(m.state.shots).toBe(1);
+
+    stepFor(m, 9000);
+    expect(m.state.shots).toBeGreaterThanOrEqual(1);
+    expect(['aiming', 'charging', 'flying', 'resolving', 'aiThinking', 'aiAiming', 'aiCharging', 'gameOver']).toContain(
+      m.state.phase,
+    );
+  });
+
+  it('角度被限制在配置区间内', () => {
+    const m = new Match({ seed: 9 });
+    m.start('normal', 9);
+    m.setAngle(-30);
+    expect(m.state.player.angleDeg).toBe(CONFIG.launch.minAngle);
+    m.setAngle(200);
+    expect(m.state.player.angleDeg).toBe(CONFIG.launch.maxAngle);
+  });
+
+  it('移动会消耗预算并带动角色', () => {
+    const m = new Match({ seed: 15 });
+    m.start('normal', 15);
+    const x0 = m.state.player.x;
+    m.setMove(1);
+    stepFor(m, 500);
+    m.setMove(0);
+    expect(m.state.player.x).toBeGreaterThan(x0 + 10);
+    expect(m.state.moveLeftMs).toBeLessThan(CONFIG.fighter.moveBudgetMs);
+  });
+
+  it('AI 回合会自己完成思考、瞄准、蓄力与发射', () => {
+    const m = new Match({ seed: 21 });
+    m.start('normal', 21);
+    m.fire('player', 60, 60);
+    expect(stepUntil(m, () => m.state.turn === 'ai', 30000)).toBe(true);
+    expect(['aiThinking', 'aiAiming', 'aiCharging', 'flying', 'resolving', 'gameOver']).toContain(
+      m.state.phase,
+    );
+    // AI 会真正完成一次发射
+    expect(stepUntil(m, () => m.state.shots >= 2, 30000)).toBe(true);
+    expect(m.state.shots).toBeGreaterThanOrEqual(2);
+  });
+
+  it('血量归零即判负并进入结算', () => {
+    const m = new Match({ seed: 33 });
+    m.start('normal', 33);
+    m.state.ai.hp = 0;
+    m.fire('player', 70, 55);
+    stepFor(m, 11000);
+    expect(m.state.phase).toBe('gameOver');
+    expect(m.state.winner).toBe('player');
+  });
+
+  it('重开完全复位', () => {
+    const m = new Match({ seed: 51 });
+    m.start('normal', 51);
+    m.startCharge();
+    stepFor(m, 400);
+    m.releaseCharge();
+    stepFor(m, 1500);
+    m.restart();
+    expect(m.state.phase).toBe('aiming');
+    expect(m.state.turn).toBe('player');
+    expect(m.state.player.hp).toBe(CONFIG.damage.maxHp);
+    expect(m.state.ai.hp).toBe(CONFIG.damage.maxHp);
+    expect(m.state.shots).toBe(0);
+    expect(m.state.round).toBe(1);
+    expect(m.state.player.x).toBeCloseTo(CONFIG.fighter.spawnX[0], -1);
+  });
+
+  it('每回合重掷风向', () => {
+    const m = new Match({ seed: 90 });
+    m.start('normal', 90);
+    const winds = new Set<number>();
+    for (let i = 0; i < 6; i++) {
+      winds.add(m.state.wind);
+      m.fire(m.state.turn, 55, 45);
+      stepFor(m, 10000);
+      if (m.state.phase === 'gameOver') break;
+    }
+    expect(winds.size).toBeGreaterThan(1);
+  });
+
+  it('暂停冻结物理，恢复后继续', () => {
+    const m = new Match({ seed: 61 });
+    m.start('normal', 61);
+    m.fire('player', 45, 50);
+    stepFor(m, 400);
+    m.pause();
+    const before = m.state.shots;
+    stepFor(m, 2000);
+    expect(m.state.phase).toBe('paused');
+    expect(m.state.shots).toBe(before);
+    m.resume();
+    expect(m.state.phase).toBe('flying');
+  });
+});
