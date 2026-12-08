@@ -61,9 +61,15 @@ await send('Page.enable');
 await send('Runtime.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: `${BASE}?debug=1&seed=20240608` });
-await sleep(1500);
+
+// 等首屏就绪（线上首次访问可能比本地慢）
+for (let i = 0; i < 40; i++) {
+  const ready = await evaluate(`!!document.querySelector('#start-btn')`);
+  if (ready) break;
+  await sleep(250);
+}
 await evaluate(`document.querySelector('#start-btn').click()`);
-await sleep(800);
+await sleep(1000);
 
 const results = {};
 
