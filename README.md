@@ -9,9 +9,13 @@
 - 技术栈：Vite 7 + TypeScript 5 + Canvas 2D + Matter.js 0.20
 - 无后端、无密钥、无运行时外部请求；构建产物即部署产物
 
-| 对局 | 出手瞬间 |
+| 开始页：选角色 + 难度 | 对局 |
 | --- | --- |
-| ![对局画面](docs/screenshot-game.png) | ![炮弹飞行](docs/screenshot-flight.png) |
+| ![开始页](docs/screenshot-start.png) | ![对局画面](docs/screenshot-game.png) |
+
+| 出手瞬间 |
+| --- |
+| ![炮弹飞行](docs/screenshot-flight.png) |
 
 <p align="center">
   <img src="docs/screenshot-mobile.png" width="260" alt="手机竖屏布局" />
@@ -70,6 +74,47 @@ __boll.CONFIG.physics.gravity = 1100;    // 实时改重力，下一帧生效
 - 瞄准时只会显示一小段（约 0.6 秒）的虚线提示，完整弹道要自己估。
 - 每回合有移动距离上限（蓝色进度条）和 35 秒出手时限，超时会按当前角度自动发射。
 - 蓄力越久初速越大；角度限制在 8°–85°。
+- 开局前可选角色，**只影响外观，不影响数值**；AI 每局会随机用另一个角色当对手。
+
+---
+
+## 角色
+
+开始页顶部可以选人（选择会记在 `localStorage`，下次自动带出）：
+
+| 角色 | 特征 | 配色 |
+| --- | --- | --- |
+| **大肥鱼** | 深蓝长发、女仆发箍、蓝鲸耳与鲸尾、白围裙 | 藏青 + 白 |
+| **白龙** | 银白长发、龙角、龙翼、龙尾、星形徽记 | 白 + 淡紫 |
+| **星芽** | 紫青渐变马尾、耳机麦克风、闪电徽记 | 紫 + 青 |
+
+角色是用 Canvas 程序化绘制的 Q 版立绘（无位图素材），同一套绘制函数同时用于开始页卡片和战场上的角色，所以两边永远一致。
+
+### 怎么再加一个角色
+
+只改 [`src/game/characters.ts`](src/game/characters.ts)：往 `CHARACTERS` 里追加一条即可，开始页会自动多出一张卡，AI 也会把它纳入随机池。
+
+```ts
+{
+  id: 'my-char',                    // 唯一 id，会存进 localStorage 和 URL
+  name: '新角色',
+  tagline: '一句话介绍',
+  skin: '#ffe7d9', skinShade: '#f2c6b3',
+  hair: { base, shade, light, length: 'long' | 'ponytail' },
+  dress: { main, shade, trim, apron? },
+  eye, accent, bow,
+  tail?: 'whale' | 'dragon',        // 尾巴造型
+  wings?: true, horns?: true,       // 龙翼 / 龙角
+  frill?: true,                     // 女仆发箍
+  headset?: true,                   // 耳机
+  mark?: 'whale' | 'star' | 'bolt', // 胸前徽记
+  shell, trail,                     // 炮弹与拖尾颜色
+}
+```
+
+需要新的发型/饰品时，在 [`src/render/chibi.ts`](src/render/chibi.ts) 的 `accessories()` / `backHair()` 里加一个分支就行；坐标以「脚底为原点、头顶约 -128」的本地单位绘制。
+
+想改成整张立绘贴图也很快：把 `drawChibi()` 换成一个 `drawImage`，`CharacterDef` 加一个 `sprite` 字段即可。
 
 ---
 
@@ -133,6 +178,7 @@ bollbolltang/
 │  ├─ styles.css
 │  ├─ game/
 │  │  ├─ config.ts           # 所有可调参数
+│  │  ├─ characters.ts       # 角色表（配色 + 特征开关）
 │  │  ├─ match.ts            # 回合状态机（纯逻辑，可在 Node 里跑）
 │  │  ├─ ballistics.ts       # 确定性试射（AI 与瞄准提示共用）
 │  │  ├─ ai.ts               # 启发式瞄准 + 难度误差
@@ -142,12 +188,13 @@ bollbolltang/
 │  │  └─ terrain.ts          # 高度图生成 / 采样 / 挖坑
 │  ├─ render/
 │  │  ├─ renderer.ts         # 场景、角色、炮弹、粒子、屏外指示
+│  │  ├─ chibi.ts            # Q 版角色绘制（战场与选人卡片共用）
 │  │  ├─ camera.ts           # 自适应缩放、跟随、震动
 │  │  ├─ particles.ts / theme.ts
 │  ├─ input/controls.ts      # 键盘 / 指针 / 触屏 → 游戏动作
 │  ├─ ui/hud.ts, ui/screens.ts
 │  └─ audio/sfx.ts           # WebAudio 合成音效（可换成 CC0 文件）
-├─ tests/                    # 28 个测试：地形、弹道、AI、回合、无头整局
+├─ tests/                    # 35 个测试：地形、弹道、AI、角色、回合、无头整局
 └─ scripts/                  # 开发用截图/探针脚本（不参与构建）
 ```
 
@@ -218,6 +265,7 @@ npm run test
 - `tests/terrain.test.ts`：同种子同地形、值域、坡度上限、出生点平缓。
 - `tests/ballistics.test.ts`：重力下落、风向偏移、力度射程、同输入逐点一致、不越界。
 - `tests/ai.test.ts`：困难档命中率、难度误差排序、自伤保护、求解耗时、反向瞄准。
+- `tests/characters.test.ts`：角色 id 唯一、未知 id 回落、AI 不与自己同角色、选择带入对局、重开保留选择、同种子可复现。
 - `tests/match.test.ts`：回合交替、蓄力发射、角度夹紧、移动预算、AI 完整出手、血量归零判负、重开复位、每回合重掷风、暂停冻结。
 - `tests/integration.headless.test.ts`：无头装配下自动打完整局，断言会掉血、会结束、有胜者。
 

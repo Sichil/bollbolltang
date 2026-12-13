@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CHARACTERS,
+  DEFAULT_CHARACTER_ID,
+  getCharacter,
+  isCharacterId,
+  pickOpponentId,
+} from '../src/game/characters';
+import { Match } from '../src/game/match';
+
+describe('角色表', () => {
+  it('id 唯一且必填字段完整', () => {
+    const ids = new Set<string>();
+    for (const c of CHARACTERS) {
+      expect(c.id.length).toBeGreaterThan(0);
+      expect(ids.has(c.id)).toBe(false);
+      ids.add(c.id);
+      expect(c.name.length).toBeGreaterThan(0);
+      expect(c.hair.base).toMatch(/^#|rgb/);
+      expect(c.dress.main).toMatch(/^#|rgb/);
+      expect(c.shell).toMatch(/^#|rgb/);
+    }
+    expect(CHARACTERS.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('未知 id 回落到默认角色', () => {
+    expect(isCharacterId('nope')).toBe(false);
+    expect(getCharacter('nope').id).toBe(DEFAULT_CHARACTER_ID);
+    expect(getCharacter(undefined).id).toBe(DEFAULT_CHARACTER_ID);
+  });
+
+  it('AI 对手永远与自己不同', () => {
+    let seed = 1;
+    const rand = (): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    for (const c of CHARACTERS) {
+      for (let i = 0; i < 12; i++) {
+        expect(pickOpponentId(c.id, rand)).not.toBe(c.id);
+      }
+    }
+  });
+});
+
+describe('角色选择进入对局', () => {
+  it('开局面板选的角色会带到对局里', () => {
+    const m = new Match({ seed: 2024 });
+    m.start('normal', 2024, 'seed');
+    expect(m.state.playerChar).toBe('seed');
+    expect(m.state.aiChar).not.toBe('seed');
+    expect(CHARACTERS.some((c) => c.id === m.state.aiChar)).toBe(true);
+  });
+
+  it('非法角色 id 不影响开局', () => {
+    const m = new Match({ seed: 7 });
+    m.start('normal', 7, 'not-a-character');
+    expect(m.state.playerChar).toBe(DEFAULT_CHARACTER_ID);
+  });
+
+  it('重开保留所选角色', () => {
+    const m = new Match({ seed: 9 });
+    m.start('normal', 9, 'gpt');
+    m.restart();
+    expect(m.state.playerChar).toBe('gpt');
+    expect(m.state.aiChar).not.toBe('gpt');
+  });
+
+  it('同种子同角色 → 对手固定（可复现）', () => {
+    const a = new Match({ seed: 77 });
+    a.start('normal', 77, 'fish');
+    const b = new Match({ seed: 77 });
+    b.start('normal', 77, 'fish');
+    expect(a.state.aiChar).toBe(b.state.aiChar);
+  });
+});

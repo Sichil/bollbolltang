@@ -1,4 +1,5 @@
 import './styles.css';
+import { DEFAULT_CHARACTER_ID, isCharacterId } from './game/characters';
 import { CONFIG } from './game/config';
 import { Match } from './game/match';
 import { randomSeed } from './game/rng';
@@ -72,6 +73,7 @@ const screens = new Screens(screensRoot);
 const sfx = new Sfx(true);
 
 const SOUND_KEY = 'boll-duel.sound';
+const CHAR_KEY = 'boll-duel.char';
 try {
   const saved = localStorage.getItem(SOUND_KEY);
   if (saved === '0') sfx.setEnabled(false);
@@ -80,6 +82,14 @@ try {
 }
 hud.setSoundOn(sfx.isEnabled);
 
+let selectedChar = DEFAULT_CHARACTER_ID;
+try {
+  const savedChar = localStorage.getItem(CHAR_KEY);
+  if (isCharacterId(savedChar)) selectedChar = savedChar as string;
+} catch {
+  // 忽略
+}
+
 let autoPaused = false;
 
 // ------------------------------------------------------------------ 流程
@@ -87,7 +97,13 @@ let autoPaused = false;
 function startGame(opts: StartOptions): void {
   screens.hide();
   sfx.unlock();
-  match.start(opts.difficulty, opts.seed);
+  selectedChar = opts.characterId;
+  try {
+    localStorage.setItem(CHAR_KEY, selectedChar);
+  } catch {
+    // 忽略
+  }
+  match.start(opts.difficulty, opts.seed, opts.characterId);
   camera.snap();
   renderer.reset();
   renderer.resize();
@@ -107,7 +123,7 @@ function toMenu(): void {
   match.toMenu();
   camera.snap();
   renderer.reset();
-  screens.showStart(startGame, seed);
+  screens.showStart(startGame, seed, selectedChar);
 }
 
 function togglePause(): void {
@@ -278,7 +294,7 @@ function frame(now: number): void {
 }
 
 renderer.resize();
-screens.showStart(startGame, seed);
+screens.showStart(startGame, seed, selectedChar);
 requestAnimationFrame(frame);
 
 // 便于在控制台里调参/排查

@@ -52,6 +52,9 @@ export interface MatchState {
   /** 本局命中次数（含误伤自己）。 */
   hits: number;
   seed: number;
+  /** 双方角色 id（只影响外观，见 characters.ts）。 */
+  playerChar: string;
+  aiChar: string;
 }
 
 export type PhysicsEvent =

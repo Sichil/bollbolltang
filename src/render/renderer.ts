@@ -1,10 +1,12 @@
 import { muzzlePoint, simulateShot } from '../game/ballistics';
+import { getCharacter } from '../game/characters';
 import { CONFIG, type GameConfig } from '../game/config';
 import { clamp, degToRad } from '../game/math';
 import type { Match } from '../game/match';
 import type { FighterState, MatchEvent, Vec2 } from '../game/types';
 import { heightAt, type TerrainModel } from '../physics/terrain';
 import { Camera } from './camera';
+import { drawChibi } from './chibi';
 import { Particles } from './particles';
 import { FONT_STACK, GROUND, HILL_FAR, HILL_NEAR, CLOUD, SKY, TEAM } from './theme';
 
@@ -192,7 +194,11 @@ export class Renderer {
     this.drawGuide(match, alpha);
     this.drawFighter(state.player, data.player.x, data.player.y, state.turn === 'player' && state.phase !== 'gameOver', match);
     this.drawFighter(state.ai, data.ai.x, data.ai.y, state.turn === 'ai' && state.phase !== 'gameOver', match);
-    this.drawShell(data.shell, data.trail);
+    this.drawShell(
+      data.shell,
+      data.trail,
+      getCharacter(state.turn === 'player' ? state.playerChar : state.aiChar),
+    );
     this.particles.update(dtMs);
     this.particles.draw(ctx);
     this.drawFloats(dtMs);
@@ -485,13 +491,15 @@ export class Renderer {
     const ctx = this.ctx;
     const palette = TEAM[f.side];
     const groundY = heightAt(match.terrain, x);
-    const facing = f.facing;
-    const rad = degToRad(f.angleDeg);
+    const def = getCharacter(f.side === 'player' ? match.state.playerChar : match.state.aiChar);
+    // 物理刚体高 50，脚底在中心下方 25；角色画得比碰撞盒略大，手感更宽容。
+    const feetY = y + 25;
+    const bob = active ? Math.sin(this.time / 520) * 1.4 : 0;
 
     // 阴影
     if (this.cfg.effects.shadow) {
       ctx.save();
-      ctx.globalAlpha = 0.25;
+      ctx.globalAlpha = 0.24;
       ctx.fillStyle = '#12202f';
       ctx.beginPath();
       ctx.ellipse(x, groundY + 3, 24, 7, 0, 0, Math.PI * 2);
@@ -499,80 +507,28 @@ export class Renderer {
       ctx.restore();
     }
 
-    // 炮管
-    ctx.save();
-    ctx.translate(x, y - 6);
-    ctx.rotate(Math.atan2(-Math.sin(rad), Math.cos(rad) * facing));
-    const bodyGrad = ctx.createLinearGradient(0, -6, 0, 6);
-    bodyGrad.addColorStop(0, '#7d8b9a');
-    bodyGrad.addColorStop(0.5, '#4d5965');
-    bodyGrad.addColorStop(1, '#2c343d');
-    ctx.fillStyle = bodyGrad;
-    rr(ctx, 4, -6, 32, 12, 6);
-    ctx.fill();
-    ctx.fillStyle = palette.main;
-    rr(ctx, 29, -7, 9, 14, 4);
-    ctx.fill();
-    ctx.restore();
+    drawChibi(ctx, def, x, feetY, {
+      scale: 0.66,
+      facing: f.facing,
+      angleDeg: f.angleDeg,
+      bob,
+    });
 
-    // 身体
-    const body = ctx.createLinearGradient(x, y - 24, x, y + 20);
-    body.addColorStop(0, palette.light);
-    body.addColorStop(0.45, palette.main);
-    body.addColorStop(1, palette.dark);
-    ctx.fillStyle = body;
-    rr(ctx, x - 18, y - 12, 36, 34, 14);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.16)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // 头
-    const headY = y - 28;
-    const head = ctx.createRadialGradient(x - 5, headY - 6, 2, x, headY, 19);
-    head.addColorStop(0, '#ffffff');
-    head.addColorStop(0.45, palette.light);
-    head.addColorStop(1, palette.main);
-    ctx.fillStyle = head;
-    ctx.beginPath();
-    ctx.arc(x, headY, 17, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.12)';
-    ctx.stroke();
-
-    // 眼睛
-    ctx.fillStyle = '#ffffff';
-    for (const dx of [-6, 6]) {
-      ctx.beginPath();
-      ctx.ellipse(x + dx * 1.05, headY + 1, 4.4, 5.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = palette.ink;
-    for (const dx of [-6, 6]) {
-      ctx.beginPath();
-      ctx.ellipse(x + dx * 1.05 + facing * 1.5, headY + 2, 2.2, 2.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // 嘴
-    ctx.strokeStyle = palette.ink;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(x, headY + 8, 4.4, 0.15 * Math.PI, 0.85 * Math.PI);
-    ctx.stroke();
-
-    // 受击闪白
+    // 受击闪光
     if (f.hitFlash > 0) {
       ctx.save();
-      ctx.globalAlpha = f.hitFlash * 0.75;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = f.hitFlash * 0.5;
       ctx.fillStyle = '#ffffff';
-      rr(ctx, x - 18, y - 45, 36, 65, 15);
+      rr(ctx, x - 22, y - 44, 44, 70, 20);
       ctx.fill();
       ctx.restore();
     }
 
-    // 血条
+    // 血条：按角色的实际高度（角/马尾/发饰）抬高，避免压在头发上
+    const topUnits = def.horns ? 124 : def.hair.length === 'ponytail' ? 118 : 112;
     const barW = 46;
-    const barY = y - 51;
+    const barY = feetY - topUnits * 0.66 - 7;
     ctx.fillStyle = 'rgba(10, 18, 28, 0.62)';
     rr(ctx, x - barW / 2, barY, barW, 6, 3);
     ctx.fill();
@@ -585,26 +541,30 @@ export class Renderer {
 
     // 当前回合指示
     if (active) {
-      const bob = Math.sin(this.time / 220) * 2.5;
+      const chevron = Math.sin(this.time / 220) * 2.5;
       ctx.fillStyle = palette.main;
       ctx.beginPath();
-      ctx.moveTo(x, barY - 8 + bob);
-      ctx.lineTo(x - 6, barY - 17 + bob);
-      ctx.lineTo(x + 6, barY - 17 + bob);
+      ctx.moveTo(x, barY - 7 + chevron);
+      ctx.lineTo(x - 6, barY - 16 + chevron);
+      ctx.lineTo(x + 6, barY - 16 + chevron);
       ctx.closePath();
       ctx.fill();
     }
   }
 
-  private drawShell(shell: Vec2 | null, trail: Vec2[]): void {
+  private drawShell(
+    shell: Vec2 | null,
+    trail: Vec2[],
+    def: { shell: string; trail: string },
+  ): void {
     const ctx = this.ctx;
     if (trail.length > 1) {
       ctx.save();
       ctx.lineCap = 'round';
       for (let i = 1; i < trail.length; i++) {
         const t = i / trail.length;
-        ctx.globalAlpha = t * 0.45;
-        ctx.strokeStyle = '#ffc46b';
+        ctx.globalAlpha = t * 0.5;
+        ctx.strokeStyle = def.trail;
         ctx.lineWidth = 1 + t * 5;
         ctx.beginPath();
         ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
@@ -615,16 +575,16 @@ export class Renderer {
     }
     if (!shell) return;
     const g = ctx.createRadialGradient(shell.x - 2, shell.y - 3, 1, shell.x, shell.y, 14);
-    g.addColorStop(0, '#fffdf2');
-    g.addColorStop(0.45, '#ffd166');
-    g.addColorStop(1, 'rgba(255, 140, 60, 0.15)');
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.45, def.shell);
+    g.addColorStop(1, def.trail);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(shell.x, shell.y, 13, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#fff8e6';
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(shell.x, shell.y, 6.5, 0, Math.PI * 2);
+    ctx.arc(shell.x, shell.y, 6.2, 0, Math.PI * 2);
     ctx.fill();
   }
 

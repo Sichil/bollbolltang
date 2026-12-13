@@ -68,10 +68,18 @@ for (let i = 0; i < 40; i++) {
   if (ready) break;
   await sleep(250);
 }
-await evaluate(`document.querySelector('#start-btn').click()`);
-await sleep(1000);
 
 const results = {};
+
+// 0) 选第三个角色再开始，确认选择生效
+await evaluate(`document.querySelectorAll('[data-char]')[2].click()`);
+await sleep(200);
+results.pickedCard = await evaluate(`document.querySelector('.char-card.is-selected')?.dataset.char`);
+await evaluate(`document.querySelector('#start-btn').click()`);
+await sleep(1000);
+results.matchChars = await evaluate(
+  `(() => { const s = window.__boll.match.state; return { player: s.playerChar, ai: s.aiChar }; })()`,
+);
 
 // 1) 拖拽瞄准
 results.beforeDrag = await evaluate(`window.__boll.match.state.player.angleDeg`);

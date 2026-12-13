@@ -12,6 +12,7 @@ import { Rng } from './rng';
 import { generateTerrain, type TerrainModel } from '../physics/terrain';
 import { World } from '../physics/world';
 import { planShot, type AiPlan } from './ai';
+import { DEFAULT_CHARACTER_ID, isCharacterId, pickOpponentId } from './characters';
 
 export interface MatchOptions {
   seed: number;
@@ -79,6 +80,8 @@ export class Match {
       shots: 0,
       hits: 0,
       seed: this.seed,
+      playerChar: DEFAULT_CHARACTER_ID,
+      aiChar: 'gpt',
     };
     this.syncFighters();
   }
@@ -98,7 +101,7 @@ export class Match {
 
   // ------------------------------------------------------------- 生命周期
 
-  start(difficulty: Difficulty = this.state.difficulty, seed?: number): void {
+  start(difficulty: Difficulty = this.state.difficulty, seed?: number, characterId?: string): void {
     if (typeof seed === 'number') {
       this.seed = seed >>> 0;
       this.rng = new Rng(this.seed);
@@ -107,6 +110,10 @@ export class Match {
     }
     this.state.seed = this.seed;
     this.state.difficulty = difficulty;
+
+    if (isCharacterId(characterId)) this.state.playerChar = characterId as string;
+    // 同种子 + 同角色 → 对手固定，方便复现；对手总与玩家不同。
+    this.state.aiChar = pickOpponentId(this.state.playerChar, () => this.rng.next());
 
     const terrain = generateTerrain(this.seed);
     this.world.reset(terrain);
@@ -134,7 +141,11 @@ export class Match {
   }
 
   restart(): void {
-    this.start(this.state.difficulty, (this.seed * 1664525 + 1013904223) >>> 0);
+    this.start(
+      this.state.difficulty,
+      (this.seed * 1664525 + 1013904223) >>> 0,
+      this.state.playerChar,
+    );
   }
 
   /** 回到标题（只切状态，不动物理世界）。 */

@@ -1,8 +1,11 @@
+import { CHARACTERS, DEFAULT_CHARACTER_ID, getCharacter } from '../game/characters';
+import { drawChibi } from '../render/chibi';
 import type { Difficulty, Side } from '../game/types';
 
 export interface StartOptions {
   difficulty: Difficulty;
   seed?: number;
+  characterId: string;
 }
 
 const DIFFICULTY_LABEL: Record<Difficulty, string> = {
@@ -20,6 +23,7 @@ const DIFFICULTY_HINT: Record<Difficulty, string> = {
 export class Screens {
   private root: HTMLElement;
   private difficulty: Difficulty = 'normal';
+  private characterId: string = DEFAULT_CHARACTER_ID;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -46,7 +50,9 @@ export class Screens {
     if (el) el.addEventListener('click', fn);
   }
 
-  showStart(onStart: (opts: StartOptions) => void, seed?: number): void {
+  showStart(onStart: (opts: StartOptions) => void, seed?: number, selectedId?: string): void {
+    if (selectedId && CHARACTERS.some((c) => c.id === selectedId)) this.characterId = selectedId;
+
     const buttons = (['simple', 'normal', 'hard'] as Difficulty[])
       .map(
         (d) => `
@@ -57,6 +63,15 @@ export class Screens {
       )
       .join('');
 
+    const cards = CHARACTERS.map(
+      (c) => `
+      <button class="char-card ${c.id === this.characterId ? 'is-selected' : ''}" data-char="${c.id}">
+        <canvas class="char-canvas" data-canvas="${c.id}" aria-hidden="true"></canvas>
+        <b>${c.name}</b>
+        <small>${c.tagline}</small>
+      </button>`,
+    ).join('');
+
     this.open(
       'start',
       `
@@ -65,6 +80,10 @@ export class Screens {
         <h1 class="game-title">弹射对决</h1>
         <p class="subtitle">调角度、控力度、看风向 —— 把炮弹送到对手脚下。</p>
 
+        <p class="section-label">选择角色</p>
+        <div class="char-row" role="group" aria-label="选择角色">${cards}</div>
+
+        <p class="section-label">难度</p>
         <div class="difficulty-row" role="group" aria-label="难度">${buttons}</div>
 
         <div class="hints hints-key">
@@ -89,6 +108,8 @@ export class Screens {
       `,
     );
 
+    this.paintCharacterCards();
+
     this.root.querySelectorAll<HTMLElement>('[data-diff]').forEach((el) => {
       el.addEventListener('click', () => {
         this.difficulty = (el.dataset.diff as Difficulty) ?? 'normal';
@@ -96,7 +117,41 @@ export class Screens {
         el.classList.add('is-selected');
       });
     });
-    this.bind('#start-btn', () => onStart({ difficulty: this.difficulty, seed }));
+
+    this.root.querySelectorAll<HTMLElement>('[data-char]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const id = el.dataset.char;
+        if (!id) return;
+        this.characterId = id;
+        this.root.querySelectorAll('[data-char]').forEach((b) => b.classList.remove('is-selected'));
+        el.classList.add('is-selected');
+      });
+    });
+
+    this.bind('#start-btn', () =>
+      onStart({ difficulty: this.difficulty, seed, characterId: this.characterId }),
+    );
+  }
+
+  /** 在开始页把每个角色的 Q 版立绘画进卡片。 */
+  private paintCharacterCards(): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.root.querySelectorAll<HTMLCanvasElement>('canvas[data-canvas]').forEach((cv) => {
+      const rect = cv.getBoundingClientRect();
+      const w = Math.max(88, Math.round(rect.width) || 120);
+      const h = Math.max(96, Math.round(rect.height) || 150);
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      const ctx = cv.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      drawChibi(ctx, getCharacter(cv.dataset.canvas), w / 2 - 10, h - 6, {
+        scale: Math.min((h - 20) / 132, (w - 24) / 120),
+        facing: 1,
+        angleDeg: 38,
+      });
+    });
   }
 
   showPause(onResume: () => void, onRestart: () => void, onMenu: () => void): void {
