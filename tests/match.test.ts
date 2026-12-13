@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/game/config';
 import { Match } from '../src/game/match';
+import { heightAt } from '../src/physics/terrain';
 
 const STEP = CONFIG.physics.stepMs;
 
@@ -67,6 +68,39 @@ describe('回合状态机', () => {
     m.setMove(0);
     expect(m.state.player.x).toBeGreaterThan(x0 + 10);
     expect(m.state.moveLeftMs).toBeLessThan(CONFIG.fighter.moveBudgetMs);
+  });
+
+  it('走下坡时会跟着地面下落，不会悬空', () => {
+    const halfHeight = CONFIG.fighter.height / 2;
+    let downhillChecked = 0;
+
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const m = new Match({ seed });
+      m.start('normal', seed);
+      const startX = m.state.player.x;
+      const startY = m.state.player.y;
+      const startGround = heightAt(m.terrain, startX);
+
+      m.setMove(1);
+      stepFor(m, 1600);
+      m.setMove(0);
+      stepFor(m, 1400); // 等它落稳
+
+      const x = m.state.player.x;
+      const y = m.state.player.y;
+      const ground = heightAt(m.terrain, x);
+
+      // 脚下一定有地：脚底贴地（容差 14px，覆盖碰撞盒 slop 与斜坡姿态）
+      expect(Math.abs(y + halfHeight - ground)).toBeLessThan(14);
+
+      // 走到低处时，角色必须真的跟着降下去（这是"只升不降"的回归点）
+      if (ground > startGround + 20) {
+        downhillChecked += 1;
+        expect(y).toBeGreaterThan(startY + 5);
+      }
+    }
+
+    expect(downhillChecked).toBeGreaterThan(0);
   });
 
   it('AI 回合会自己完成思考、瞄准、蓄力与发射', () => {

@@ -185,6 +185,21 @@ export class World {
     }
   }
 
+  /**
+   * 角色也吃重力。Matter 引擎的重力是关掉的（弹道由游戏逻辑算），
+   * 所以角色必须自己补上，否则走下坡时会悬在半空、只升不降。
+   */
+  private applyFighterGravity(dtMs: number): void {
+    const dt = dtMs / 1000;
+    const dv = (this.cfg.physics.gravity * dt) / 60; // px/步
+    const maxFall = 18; // px/步，避免高速下坠穿地形
+    for (const side of ['player', 'ai'] as const) {
+      const b = this.fighters[side];
+      const vy = Math.min(b.velocity.y + dv, maxFall);
+      Body.setVelocity(b, { x: b.velocity.x, y: vy });
+    }
+  }
+
   private applyMove(): void {
     const { moveSpeed, minX, maxX } = this.cfg.fighter;
     const maxVx = 4.6; // px/step，防止被击退或碰撞弹飞
@@ -193,8 +208,8 @@ export class World {
       const dir = this.moveDir[side];
       const v = b.velocity;
       if (this.grounded[side]) {
-        // 站立时快速收敛横向速度：既能站住，又保留一点被击退后的滑行手感。
-        const vx = dir !== 0 ? (dir * moveSpeed) / 60 : v.x * 0.8;
+        // 站立时横向速度直接归零：既站得住，也不会顺着坡度慢慢下滑。
+        const vx = dir !== 0 ? (dir * moveSpeed) / 60 : 0;
         Body.setVelocity(b, { x: clamp(vx, -maxVx, maxVx), y: v.y });
       } else if (dir !== 0) {
         // 空中只给很小的控制力，避免"飞天"。
@@ -376,6 +391,7 @@ export class World {
       shell: this.cur.shell ? { ...this.cur.shell } : null,
     };
 
+    this.applyFighterGravity(dtMs);
     this.applyMove();
     this.applyShellDynamics(dtMs);
     Engine.update(this.engine, dtMs);
