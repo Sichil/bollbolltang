@@ -1,7 +1,11 @@
 # 第三方资源与许可
 
-本项目**默认不包含任何第三方美术或音频文件**：角色、地形、特效全部由 `src/render/` 里的 Canvas 2D 代码程序化绘制，
-音效由 `src/audio/sfx.ts` 用 WebAudio 实时合成。因此开箱即用的产物只受项目自身许可约束。
+本项目**不含第三方素材库内容**：
+角色、地形、特效全部由 `src/render/` 里的 Canvas 2D 代码程序化绘制，
+音效由 `src/audio/sfx.ts` 用 WebAudio 实时合成。
+
+`public/characters/` 下的三个立绘（大肥鱼 / gpt / seed）是本项目自备的角色图，
+经 `scripts/prepare_sprites.py` 从白底参考图抠图、缩放后以 WebP 存放，供游戏内使用。
 
 ## 如何接入 CC0 音效（可选）
 

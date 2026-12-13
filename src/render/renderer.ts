@@ -6,7 +6,7 @@ import type { Match } from '../game/match';
 import type { FighterState, MatchEvent, Vec2 } from '../game/types';
 import { heightAt, type TerrainModel } from '../physics/terrain';
 import { Camera } from './camera';
-import { drawChibi } from './chibi';
+import { characterHeight, drawCharacter } from './chibi';
 import { Particles } from './particles';
 import { FONT_STACK, GROUND, HILL_FAR, HILL_NEAR, CLOUD, SKY, TEAM } from './theme';
 
@@ -507,12 +507,50 @@ export class Renderer {
       ctx.restore();
     }
 
-    drawChibi(ctx, def, x, feetY, {
+    drawCharacter(ctx, def, x, feetY, {
       scale: 0.66,
       facing: f.facing,
       angleDeg: f.angleDeg,
       bob,
     });
+
+    // 立绘本身没有炮管，用一支短箭头补上瞄准方向
+    if (def.sprite) {
+      const rad = degToRad(f.angleDeg);
+      const h = characterHeight(def) * 0.66;
+      const bx = x + f.facing * 12;
+      const by = feetY - h * 0.42;
+      const len = 30 + Math.min(16, f.power * 0.16);
+      const ex = bx + Math.cos(rad) * len * f.facing;
+      const ey = by - Math.sin(rad) * len;
+      const head = Math.atan2(ey - by, ex - bx);
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(ex, ey);
+      ctx.strokeStyle = 'rgba(12, 20, 34, 0.35)';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.globalAlpha = active ? 0.9 : 0.5;
+      ctx.strokeStyle = def.accent;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      ctx.fillStyle = def.accent;
+      ctx.beginPath();
+      ctx.moveTo(ex + Math.cos(head) * 3, ey + Math.sin(head) * 3);
+      ctx.lineTo(ex - Math.cos(head - 0.5) * 9, ey - Math.sin(head - 0.5) * 9);
+      ctx.lineTo(ex - Math.cos(head + 0.5) * 9, ey - Math.sin(head + 0.5) * 9);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // 受击闪光
     if (f.hitFlash > 0) {
@@ -525,8 +563,8 @@ export class Renderer {
       ctx.restore();
     }
 
-    // 血条：按角色的实际高度（角/马尾/发饰）抬高，避免压在头发上
-    const topUnits = def.horns ? 124 : def.hair.length === 'ponytail' ? 118 : 112;
+    // 血条：按角色的实际高度（立绘/角/马尾/发饰）抬高，避免压在头发上
+    const topUnits = def.sprite ? characterHeight(def) : def.horns ? 124 : def.hair.length === 'ponytail' ? 118 : 112;
     const barW = 46;
     const barY = feetY - topUnits * 0.66 - 7;
     ctx.fillStyle = 'rgba(10, 18, 28, 0.62)';

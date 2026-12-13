@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   CHARACTERS,
   DEFAULT_CHARACTER_ID,
@@ -27,6 +29,19 @@ describe('角色表', () => {
     expect(isCharacterId('nope')).toBe(false);
     expect(getCharacter('nope').id).toBe(DEFAULT_CHARACTER_ID);
     expect(getCharacter(undefined).id).toBe(DEFAULT_CHARACTER_ID);
+  });
+
+  it('立绘角色的资源路径唯一且文件存在', () => {
+    const arts = CHARACTERS.filter((c) => c.sprite);
+    expect(arts.length).toBeGreaterThanOrEqual(3);
+
+    const paths = arts.map((c) => c.sprite as string);
+    expect(new Set(paths).size).toBe(paths.length);
+
+    for (const p of paths) {
+      expect(p).toMatch(/^characters\/[a-z-]+\.webp$/);
+      expect(existsSync(join(process.cwd(), 'public', p))).toBe(true);
+    }
   });
 
   it('AI 对手永远与自己不同', () => {

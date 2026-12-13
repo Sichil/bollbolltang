@@ -1,10 +1,11 @@
 import './styles.css';
-import { DEFAULT_CHARACTER_ID, isCharacterId } from './game/characters';
+import { CHARACTERS, DEFAULT_CHARACTER_ID, isCharacterId } from './game/characters';
 import { CONFIG } from './game/config';
 import { Match } from './game/match';
 import { randomSeed } from './game/rng';
 import { Camera } from './render/camera';
 import { Renderer } from './render/renderer';
+import { preloadSprite } from './render/sprites';
 import { Hud } from './ui/hud';
 import { Screens, type StartOptions } from './ui/screens';
 import { Sfx } from './audio/sfx';
@@ -296,6 +297,11 @@ function frame(now: number): void {
 renderer.resize();
 screens.showStart(startGame, seed, selectedChar);
 requestAnimationFrame(frame);
+
+// 立绘提前加载；加载完成时重画选人卡片（期间显示手绘版本兜底）
+for (const character of CHARACTERS) {
+  void preloadSprite(character).then(() => screens.repaintCharacters());
+}
 
 // 便于在控制台里调参/排查
 if (import.meta.env.DEV || debugMode) {

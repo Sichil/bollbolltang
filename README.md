@@ -80,26 +80,57 @@ __boll.CONFIG.physics.gravity = 1100;    // 实时改重力，下一帧生效
 
 ## 角色
 
-开始页顶部可以选人（选择会记在 `localStorage`，下次自动带出）：
+开始页顶部可以横向滑动选人（选择会记在 `localStorage`，下次自动带出）。角色分两类，共 6 个：
 
-| 角色 | 特征 | 配色 |
-| --- | --- | --- |
-| **大肥鱼** | 深蓝长发、女仆发箍、蓝鲸耳与鲸尾、白围裙 | 藏青 + 白 |
-| **白龙** | 银白长发、龙角、龙翼、龙尾、星形徽记 | 白 + 淡紫 |
-| **星芽** | 紫青渐变马尾、耳机麦克风、闪电徽记 | 紫 + 青 |
+| 角色 | 类型 | 特征 | 配色 |
+| --- | --- | --- | --- |
+| **大肥鱼** | 原画立绘 | 蓝鲸女仆：女仆发箍、鲸耳、鲸尾、白围裙 | 藏青 + 白 |
+| **gpt** | 原画立绘 | 银鳞龙姬：龙角、龙翼、龙尾 | 白 + 淡紫 |
+| **seed** | 原画立绘 | 电光少女：紫青马尾、耳机、工牌 | 紫 + 青 |
+| **小肥鱼** | 手绘 Q 版 | 大肥鱼的简化版 | 藏青 + 白 |
+| **白龙** | 手绘 Q 版 | 角、翼、龙尾 + 星形徽记 | 白 + 淡紫 |
+| **星芽** | 手绘 Q 版 | 电光马尾 + 耳机 + 闪电徽记 | 紫 + 青 |
 
-角色是用 Canvas 程序化绘制的 Q 版立绘（无位图素材），同一套绘制函数同时用于开始页卡片和战场上的角色，所以两边永远一致。
+- **原画立绘**：`public/characters/*.webp`，透明底，由 [`scripts/prepare_sprites.py`](scripts/prepare_sprites.py) 从白底参考图抠图 + 缩放得到；游戏里直接 `drawImage`，左右朝向靠镜像。
+- **手绘 Q 版**：由 [`src/render/chibi.ts`](src/render/chibi.ts) 用 Canvas 现画，零素材依赖。
+- 两套都走同一个 `drawCharacter()`：立绘没加载完或加载失败时自动回落到手绘版本，不会白屏。
+- 立绘角色没有炮管，战场上会用一支同色小箭头标出瞄准方向。
+- 同一套绘制/贴图函数同时用于开始页卡片和战场，所以两处永远一致。
 
 ### 怎么再加一个角色
 
 只改 [`src/game/characters.ts`](src/game/characters.ts)：往 `CHARACTERS` 里追加一条即可，开始页会自动多出一张卡，AI 也会把它纳入随机池。
 
+**A. 直接贴立绘（最省事）**
+
 ```ts
 {
-  id: 'my-char',                    // 唯一 id，会存进 localStorage 和 URL
+  id: 'my-char',
   name: '新角色',
   tagline: '一句话介绍',
+  // 下面这些是"立绘加载失败时的兜底配色"，可以照抄同色系角色
   skin: '#ffe7d9', skinShade: '#f2c6b3',
+  hair: { base, shade, light, length: 'long' },
+  dress: { main, shade, trim, apron? },
+  eye, accent, bow,
+  shell, trail,
+  sprite: 'characters/my-char.webp', // 放在 public/characters/ 下
+  spriteScale: 1.2,                  // 相对 128 单位身高，按立绘比例微调
+}
+```
+
+准备透明底 WebP：
+
+```bash
+python scripts/prepare_sprites.py 原图.png my-char --height 800
+# 三视图可以用 --crop x0,y0,x1,y1 先裁出正面
+```
+
+**B. 手绘 chibi**
+
+```ts
+{
+  id, name, tagline, skin, skinShade,
   hair: { base, shade, light, length: 'long' | 'ponytail' },
   dress: { main, shade, trim, apron? },
   eye, accent, bow,
@@ -108,13 +139,11 @@ __boll.CONFIG.physics.gravity = 1100;    // 实时改重力，下一帧生效
   frill?: true,                     // 女仆发箍
   headset?: true,                   // 耳机
   mark?: 'whale' | 'star' | 'bolt', // 胸前徽记
-  shell, trail,                     // 炮弹与拖尾颜色
+  shell, trail,
 }
 ```
 
-需要新的发型/饰品时，在 [`src/render/chibi.ts`](src/render/chibi.ts) 的 `accessories()` / `backHair()` 里加一个分支就行；坐标以「脚底为原点、头顶约 -128」的本地单位绘制。
-
-想改成整张立绘贴图也很快：把 `drawChibi()` 换成一个 `drawImage`，`CharacterDef` 加一个 `sprite` 字段即可。
+需要新的发型/饰品时，在 [`src/render/chibi.ts`](src/render/chibi.ts) 的 `accessories()` / `backHair()` 里加一个分支；坐标以「脚底为原点、头顶约 -128」的本地单位绘制。
 
 ---
 
@@ -173,7 +202,9 @@ bollbolltang/
 ├─ index.html
 ├─ vite.config.ts            # base: '/bollbolltang/'
 ├─ .github/workflows/deploy.yml
-├─ public/                   # favicon、.nojekyll、第三方素材登记
+├─ public/
+│  ├─ characters/            # 原画立绘（透明底 WebP，由 scripts/prepare_sprites.py 生成）
+│  ├─ favicon.svg / .nojekyll / THIRD_PARTY.md
 ├─ src/
 │  ├─ main.ts                # 装配、主循环、暂停、画质档位
 │  ├─ styles.css
@@ -189,14 +220,15 @@ bollbolltang/
 │  │  └─ terrain.ts          # 高度图生成 / 采样 / 挖坑
 │  ├─ render/
 │  │  ├─ renderer.ts         # 场景、角色、炮弹、粒子、屏外指示
-│  │  ├─ chibi.ts            # Q 版角色绘制（战场与选人卡片共用）
+│  │  ├─ chibi.ts            # 角色绘制入口：有立绘贴图就 drawImage，否则手绘 Q 版
+│  │  ├─ sprites.ts          # 立绘加载/缓存（带失败回落）
 │  │  ├─ camera.ts           # 自适应缩放、跟随、震动
 │  │  ├─ particles.ts / theme.ts
 │  ├─ input/controls.ts      # 键盘 / 指针 / 触屏 → 游戏动作
 │  ├─ ui/hud.ts, ui/screens.ts
 │  └─ audio/sfx.ts           # WebAudio 合成音效（可换成 CC0 文件）
-├─ tests/                    # 35 个测试：地形、弹道、AI、角色、回合、无头整局
-└─ scripts/                  # 开发用截图/探针脚本（不参与构建）
+├─ tests/                    # 37 个测试：地形、弹道、AI、角色、回合、无头整局
+└─ scripts/                  # 立绘处理 + 开发用截图/探针脚本（不参与构建）
 ```
 
 **地形与碰撞为什么不会错位**：地形只有一份「高度图」（257 个采样的 y 值）——
@@ -290,7 +322,9 @@ Chrome DevTools Protocol 截图/探针工具，不参与构建，可按需删除
 ## 素材与许可
 
 - 代码：[MIT](LICENSE)。
-- 美术：全部由 `src/render/` 的 Canvas 2D 代码程序化绘制（天空、山、地形、角色、炮弹、粒子），无位图素材。
+- 美术：
+  - 三个原画立绘 `public/characters/*.webp` 为本项目自备角色图（三视图裁正面 + 白底抠图 + 缩放），不来自第三方素材库。
+  - 其余角色、地形、特效都是 `src/render/` 里的 Canvas 2D 程序化绘制，无位图素材。
 - 音效：由 `src/audio/sfx.ts` 用 WebAudio 实时合成，无音频文件。
 - 如需更强的打击感，可按 [`public/THIRD_PARTY.md`](public/THIRD_PARTY.md) 的说明放入 **CC0** 音效文件并登记来源；文件缺失时会自动回落到合成音。
 

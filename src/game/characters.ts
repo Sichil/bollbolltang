@@ -1,6 +1,8 @@
 /**
- * 角色表：只影响外观（配色 + 剪影特征），不影响数值平衡。
- * 想加新角色？在 CHARACTERS 里补一条即可；渲染器按 tail/wings/horns/frill 等特征自动画。
+ * 角色表。两类角色可以混用：
+ *  - 手绘 chibi：靠配色 + 特征开关由 Canvas 现场画出来（无素材依赖）
+ *  - 原画立绘：给 sprite 路径，直接贴 PNG/WebP（没加载好会回落到手绘版本）
+ * 只影响外观，不影响数值平衡。
  */
 export interface CharacterDef {
   id: string;
@@ -38,13 +40,18 @@ export interface CharacterDef {
   /** 炮弹主色与拖尾色 */
   shell: string;
   trail: string;
+  /** 立绘路径（相对 public/），例如 'characters/fish.webp' */
+  sprite?: string;
+  /** 立绘相对手绘身高（128 单位）的缩放，默认 1.15 */
+  spriteScale?: number;
 }
 
-export const CHARACTERS: CharacterDef[] = [
+/** 手绘 Q 版三只 */
+const CHIBI: CharacterDef[] = [
   {
     id: 'fish',
-    name: '大肥鱼',
-    tagline: '深海女仆 · 蓝鲸尾',
+    name: '小肥鱼',
+    tagline: '手绘 Q 版 · 蓝鲸尾',
     skin: '#ffe7d9',
     skinShade: '#f2c6b3',
     hair: { base: '#365fbf', shade: '#1f3a80', light: '#9dc0ff', length: 'long' },
@@ -61,7 +68,7 @@ export const CHARACTERS: CharacterDef[] = [
   {
     id: 'gpt',
     name: '白龙',
-    tagline: '银鳞龙姬 · 角与翼',
+    tagline: '手绘 Q 版 · 角与翼',
     skin: '#fff1ea',
     skinShade: '#f4d4c8',
     hair: { base: '#efeaf9', shade: '#cfc5e4', light: '#ffffff', length: 'long' },
@@ -79,7 +86,7 @@ export const CHARACTERS: CharacterDef[] = [
   {
     id: 'seed',
     name: '星芽',
-    tagline: '电光马尾 · 战术外套',
+    tagline: '手绘 Q 版 · 电光马尾',
     skin: '#ffe4d2',
     skinShade: '#f6c6ad',
     hair: { base: '#8b5cf6', shade: '#6335c9', light: '#38d6f5', length: 'ponytail' },
@@ -94,13 +101,43 @@ export const CHARACTERS: CharacterDef[] = [
   },
 ];
 
-export const DEFAULT_CHARACTER_ID = CHARACTERS[0].id;
+/** 原画立绘三只（配色沿用同名手绘版，图片加载失败时能看到接近的替身） */
+const SPRITES: CharacterDef[] = [
+  {
+    ...CHIBI[0],
+    id: 'fish-art',
+    name: '大肥鱼',
+    tagline: '原画立绘 · 蓝鲸女仆',
+    sprite: 'characters/fish.webp',
+    spriteScale: 1.1,
+  },
+  {
+    ...CHIBI[1],
+    id: 'gpt-art',
+    name: 'gpt',
+    tagline: '原画立绘 · 银鳞龙姬',
+    sprite: 'characters/gpt.webp',
+    spriteScale: 1.2,
+  },
+  {
+    ...CHIBI[2],
+    id: 'seed-art',
+    name: 'seed',
+    tagline: '原画立绘 · 电光少女',
+    sprite: 'characters/seed.webp',
+    spriteScale: 1.2,
+  },
+];
+
+export const CHARACTERS: CharacterDef[] = [...CHIBI, ...SPRITES];
+
+export const DEFAULT_CHARACTER_ID = 'fish-art';
 
 const BY_ID = new Map(CHARACTERS.map((c) => [c.id, c]));
 
 export function getCharacter(id: string | undefined | null): CharacterDef {
   if (id && BY_ID.has(id)) return BY_ID.get(id) as CharacterDef;
-  return CHARACTERS[0];
+  return BY_ID.get(DEFAULT_CHARACTER_ID) as CharacterDef;
 }
 
 export function isCharacterId(id: string | undefined | null): boolean {

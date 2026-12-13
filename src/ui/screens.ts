@@ -1,5 +1,5 @@
 import { CHARACTERS, DEFAULT_CHARACTER_ID, getCharacter } from '../game/characters';
-import { drawChibi } from '../render/chibi';
+import { drawCharacter } from '../render/chibi';
 import type { Difficulty, Side } from '../game/types';
 
 export interface StartOptions {
@@ -82,6 +82,7 @@ export class Screens {
 
         <p class="section-label">选择角色</p>
         <div class="char-row" role="group" aria-label="选择角色">${cards}</div>
+        ${CHARACTERS.length > 4 ? '<p class="char-hint">← 左右滑动查看更多角色 →</p>' : ''}
 
         <p class="section-label">难度</p>
         <div class="difficulty-row" role="group" aria-label="难度">${buttons}</div>
@@ -109,6 +110,7 @@ export class Screens {
     );
 
     this.paintCharacterCards();
+    this.scrollSelectedIntoView();
 
     this.root.querySelectorAll<HTMLElement>('[data-diff]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -133,21 +135,37 @@ export class Screens {
     );
   }
 
-  /** 在开始页把每个角色的 Q 版立绘画进卡片。 */
+  /** 立绘加载完成后重画卡片（图片晚到时也能补上）。 */
+  repaintCharacters(): void {
+    if (this.root.dataset.screen !== 'start') return;
+    this.paintCharacterCards();
+  }
+
+  private scrollSelectedIntoView(): void {
+    const el = this.root.querySelector<HTMLElement>('.char-card.is-selected');
+    const row = el?.parentElement;
+    if (!el || !row) return;
+    // 只滚自己的横向容器，别用 scrollIntoView（它会连带滚动整个弹层）
+    const target = el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2;
+    const max = row.scrollWidth - row.clientWidth;
+    row.scrollLeft = Math.max(0, Math.min(max, target));
+  }
+
+  /** 在开始页把每个角色的立绘画进卡片。 */
   private paintCharacterCards(): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.root.querySelectorAll<HTMLCanvasElement>('canvas[data-canvas]').forEach((cv) => {
       const rect = cv.getBoundingClientRect();
-      const w = Math.max(88, Math.round(rect.width) || 120);
-      const h = Math.max(96, Math.round(rect.height) || 150);
+      const w = Math.max(88, Math.round(rect.width) || 104);
+      const h = Math.max(96, Math.round(rect.height) || 118);
       cv.width = Math.round(w * dpr);
       cv.height = Math.round(h * dpr);
       const ctx = cv.getContext('2d');
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      drawChibi(ctx, getCharacter(cv.dataset.canvas), w / 2 - 10, h - 6, {
-        scale: Math.min((h - 20) / 132, (w - 24) / 120),
+      drawCharacter(ctx, getCharacter(cv.dataset.canvas), w / 2 - 4, h - 4, {
+        scale: Math.min((h - 8) / 132, (w - 8) / 120),
         facing: 1,
         angleDeg: 38,
       });

@@ -1,4 +1,5 @@
 import type { CharacterDef } from '../game/characters';
+import { getSprite } from './sprites';
 
 export interface ChibiOptions {
   /** 1 = 约 128 单位高；游戏内用 0.62 左右。 */
@@ -601,4 +602,49 @@ export function drawChibi(
   accessories(ctx, def);
 
   ctx.restore();
+}
+
+/** 立绘身高（单位），和手绘的 128 对齐，方便共用血条/相机逻辑。 */
+export function characterHeight(def: CharacterDef): number {
+  return 128 * (def.sprite ? (def.spriteScale ?? 1.15) : 1);
+}
+
+function drawSprite(
+  ctx: CanvasRenderingContext2D,
+  def: CharacterDef,
+  x: number,
+  y: number,
+  opts: ChibiOptions,
+): boolean {
+  const img = getSprite(def);
+  if (!img) return false;
+  const scale = opts.scale ?? 1;
+  const facing = opts.facing ?? 1;
+  const bob = (opts.bob ?? 0) * scale;
+  const h = characterHeight(def) * scale;
+  const w = (img.width / img.height) * h;
+
+  ctx.save();
+  ctx.translate(x, y + bob);
+  ctx.scale(facing, 1);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, -w / 2, -h, w, h);
+  ctx.restore();
+  return true;
+}
+
+/**
+ * 统一入口：有立绘就用立绘，没有（或还没加载完）就用手绘 chibi。
+ * 游戏内和选人卡片都走这个函数，保证两处永远一致。
+ */
+export function drawCharacter(
+  ctx: CanvasRenderingContext2D,
+  def: CharacterDef,
+  x: number,
+  y: number,
+  opts: ChibiOptions = {},
+): void {
+  if (drawSprite(ctx, def, x, y, opts)) return;
+  drawChibi(ctx, def, x, y, opts);
 }
