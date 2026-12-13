@@ -92,6 +92,7 @@ __boll.CONFIG.physics.gravity = 1100;    // 实时改重力，下一帧生效
 | **星芽** | 手绘 Q 版 | 电光马尾 + 耳机 + 闪电徽记 | 紫 + 青 |
 
 - **原画立绘**：`public/characters/*.webp`，透明底，由 [`scripts/prepare_sprites.py`](scripts/prepare_sprites.py) 从白底参考图抠图 + 缩放得到；游戏里直接 `drawImage`，左右朝向靠镜像。
+- 抠图后会残留少量"被头发/裙摆围住的白块"（flood fill 进不去）。用 [`scripts/find_holes.py`](scripts/find_holes.py) 出带编号的预览图标出这些白块，再用 [`scripts/punch_holes.py`](scripts/punch_holes.py) 按坐标挖成透明：`python scripts/punch_holes.py public/characters/fish.webp --points "97,383;513,377"`。
 - **手绘 Q 版**：由 [`src/render/chibi.ts`](src/render/chibi.ts) 用 Canvas 现画，零素材依赖。
 - 两套都走同一个 `drawCharacter()`：立绘没加载完或加载失败时自动回落到手绘版本，不会白屏。
 - 立绘角色没有炮管，战场上会用一支同色小箭头标出瞄准方向。
