@@ -145,10 +145,14 @@ export class Screens {
     const el = this.root.querySelector<HTMLElement>('.char-card.is-selected');
     const row = el?.parentElement;
     if (!el || !row) return;
-    // 只滚自己的横向容器，别用 scrollIntoView（它会连带滚动整个弹层）
-    const target = el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2;
-    const max = row.scrollWidth - row.clientWidth;
-    row.scrollLeft = Math.max(0, Math.min(max, target));
+    const left = row.scrollLeft;
+    const right = left + row.clientWidth;
+    const start = el.offsetLeft;
+    const end = start + el.offsetWidth;
+    // 已经露出来了就不动，避免一进页面就把第一张卡挤出去
+    if (start >= left && end <= right) return;
+    const target = start - (row.clientWidth - el.offsetWidth) / 2;
+    row.scrollLeft = Math.max(0, Math.min(row.scrollWidth - row.clientWidth, target));
   }
 
   /** 在开始页把每个角色的立绘画进卡片。 */
