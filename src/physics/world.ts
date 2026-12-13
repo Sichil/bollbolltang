@@ -37,6 +37,7 @@ export class World {
   private segments: Matter.Body[] = [];
   private walls: Matter.Body[] = [];
   private fighters: Record<Side, Matter.Body>;
+  private sizes!: Record<Side, { width: number; height: number }>;
   private moveDir: Record<Side, -1 | 0 | 1> = { player: 0, ai: 0 };
   private grounded: Record<Side, boolean> = { player: false, ai: false };
   private shell: Matter.Body | null = null;
@@ -57,6 +58,10 @@ export class World {
   constructor(terrain: TerrainModel, cfg: GameConfig = CONFIG) {
     this.cfg = cfg;
     this.terrain = terrain;
+    this.sizes = {
+      player: { width: cfg.fighter.width, height: cfg.fighter.height },
+      ai: { width: cfg.fighter.width, height: cfg.fighter.height },
+    };
 
     this.engine = Engine.create({ enableSleeping: false });
     this.engine.gravity.x = 0;
@@ -145,8 +150,21 @@ export class World {
 
   // ---------------------------------------------------------------- 角色
 
+  /** 设置某个角色的碰撞盒尺寸（角色外观不同，盒子也不同）。需在 reset/开局前调用。 */
+  setFighterSize(side: Side, size: { width: number; height: number }): void {
+    this.sizes[side] = {
+      width: Math.max(16, Math.round(size.width)),
+      height: Math.max(24, Math.round(size.height)),
+    };
+  }
+
+  fighterSize(side: Side): { width: number; height: number } {
+    return this.sizes[side];
+  }
+
   private createFighter(side: Side): Matter.Body {
-    const { width, height, spawnX, frictionAir } = this.cfg.fighter;
+    const { spawnX, frictionAir } = this.cfg.fighter;
+    const { width, height } = this.sizes[side];
     const x = spawnX[side === 'player' ? 0 : 1];
     const y = heightAt(this.terrain, x) - height / 2 - 2;
     const body = Bodies.rectangle(x, y, width, height, {
@@ -166,7 +184,7 @@ export class World {
     for (const side of ['player', 'ai'] as const) {
       const b = this.fighters[side];
       const x = this.cfg.fighter.spawnX[side === 'player' ? 0 : 1];
-      const y = heightAt(this.terrain, x) - this.cfg.fighter.height / 2 - 2;
+      const y = heightAt(this.terrain, x) - this.sizes[side].height / 2 - 2;
       Body.setPosition(b, { x, y });
       Body.setVelocity(b, { x: 0, y: 0 });
       Body.setAngle(b, 0);

@@ -492,8 +492,9 @@ export class Renderer {
     const palette = TEAM[f.side];
     const groundY = heightAt(match.terrain, x);
     const def = getCharacter(f.side === 'player' ? match.state.playerChar : match.state.aiChar);
-    // 物理刚体高 50，脚底在中心下方 25；角色画得比碰撞盒略大，手感更宽容。
-    const feetY = y + 25;
+    // 物理刚体高度随角色不同，脚底 = 中心 + 半高
+    const bodyH = match.world.fighterSize(f.side).height;
+    const feetY = y + bodyH / 2;
     const bob = active ? Math.sin(this.time / 520) * 1.4 : 0;
 
     // 阴影

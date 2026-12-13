@@ -65,10 +65,9 @@ export class Screens {
 
     const cards = CHARACTERS.map(
       (c) => `
-      <button class="char-card ${c.id === this.characterId ? 'is-selected' : ''}" data-char="${c.id}">
+      <button class="char-card ${c.id === this.characterId ? 'is-selected' : ''}" data-char="${c.id}" title="${c.tagline}">
         <canvas class="char-canvas" data-canvas="${c.id}" aria-hidden="true"></canvas>
         <b>${c.name}</b>
-        <small>${c.tagline}</small>
       </button>`,
     ).join('');
 

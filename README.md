@@ -91,6 +91,16 @@ __boll.CONFIG.physics.gravity = 1100;    // 实时改重力，下一帧生效
 | **白龙** | 手绘 Q 版 | 角、翼、龙尾 + 星形徽记 | 白 + 淡紫 |
 | **星芽** | 手绘 Q 版 | 电光马尾 + 耳机 + 闪电徽记 | 紫 + 青 |
 
+**碰撞盒**（世界像素，脚底对齐地面；不同身材单独配置，面积控制在 ±10% 内，避免"选谁更吃亏"）：
+
+| 角色 | 视觉高度 | 碰撞盒 | 面积 |
+| --- | --- | --- | --- |
+| 大肥鱼 | ≈93 px | 36 × 58 | 2088 |
+| gpt / seed | ≈101 px | 28 × 64 | 1792 |
+| 小肥鱼 / 白龙 / 星芽 | ≈84 px | 38 × 50（默认） | 1900 |
+
+改某个角色的手感：在 [`characters.ts`](src/game/characters.ts) 里加 `hitbox: { width, height }`；不写就用 `CONFIG.fighter` 的默认值。
+
 - **原画立绘**：`src/assets/characters/*.webp`，透明底，由 [`scripts/prepare_sprites.py`](scripts/prepare_sprites.py) 从白底参考图抠图 + 缩放得到；在角色表里 `import` 进来，Vite 会输出带内容哈希的地址（改图即换 URL，不会被浏览器旧缓存拖住），游戏里直接 `drawImage`，左右朝向靠镜像。
 - 抠图后会残留少量"被头发/裙摆围住的白块"（flood fill 进不去）。用 [`scripts/find_holes.py`](scripts/find_holes.py) 出带编号的预览图标出这些白块，再用 [`scripts/punch_holes.py`](scripts/punch_holes.py) 按坐标挖成透明：`python scripts/punch_holes.py public/characters/fish.webp --points "97,383;513,377"`。
 - **手绘 Q 版**：由 [`src/render/chibi.ts`](src/render/chibi.ts) 用 Canvas 现画，零素材依赖。

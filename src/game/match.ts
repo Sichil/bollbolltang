@@ -12,7 +12,7 @@ import { Rng } from './rng';
 import { generateTerrain, type TerrainModel } from '../physics/terrain';
 import { World } from '../physics/world';
 import { planShot, type AiPlan } from './ai';
-import { DEFAULT_CHARACTER_ID, isCharacterId, pickOpponentId } from './characters';
+import { DEFAULT_CHARACTER_ID, getCharacter, hitboxOf, isCharacterId, pickOpponentId } from './characters';
 
 export interface MatchOptions {
   seed: number;
@@ -114,6 +114,10 @@ export class Match {
     if (isCharacterId(characterId)) this.state.playerChar = characterId as string;
     // 同种子 + 同角色 → 对手固定，方便复现；对手总与玩家不同。
     this.state.aiChar = pickOpponentId(this.state.playerChar, () => this.rng.next());
+
+    // 不同角色身材不同，碰撞盒按角色配置；必须在 reset 重建刚体前设置。
+    this.world.setFighterSize('player', hitboxOf(getCharacter(this.state.playerChar)));
+    this.world.setFighterSize('ai', hitboxOf(getCharacter(this.state.aiChar)));
 
     const terrain = generateTerrain(this.seed);
     this.world.reset(terrain);

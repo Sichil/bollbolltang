@@ -4,6 +4,7 @@
  *  - 原画立绘：sprite 指向 Vite 处理过的图片地址（带内容哈希，改图即换 URL，不会被浏览器缓存拖住）
  * 只影响外观，不影响数值平衡。
  */
+import { CONFIG } from './config';
 import fishSprite from '../assets/characters/fish.webp';
 import gptSprite from '../assets/characters/gpt.webp';
 import seedSprite from '../assets/characters/seed.webp';
@@ -48,6 +49,16 @@ export interface CharacterDef {
   sprite?: string;
   /** 立绘相对手绘身高（128 单位）的缩放，默认 1.15 */
   spriteScale?: number;
+  /**
+   * 碰撞盒尺寸（世界像素）。不填就用 CONFIG.fighter 的默认值 38×50。
+   * 立绘角色按各自的身材比例单独给，保证"看起来打到哪就打到哪"，同时面积接近。
+   */
+  hitbox?: { width: number; height: number };
+}
+
+/** 角色碰撞盒（世界像素）。 */
+export function hitboxOf(def: CharacterDef): { width: number; height: number } {
+  return def.hitbox ?? { width: CONFIG.fighter.width, height: CONFIG.fighter.height };
 }
 
 /** 手绘 Q 版三只 */
@@ -114,6 +125,7 @@ const SPRITES: CharacterDef[] = [
     tagline: '原画立绘 · 蓝鲸女仆',
     sprite: fishSprite,
     spriteScale: 1.1,
+    hitbox: { width: 36, height: 58 },
   },
   {
     ...CHIBI[1],
@@ -122,6 +134,7 @@ const SPRITES: CharacterDef[] = [
     tagline: '原画立绘 · 银鳞龙姬',
     sprite: gptSprite,
     spriteScale: 1.2,
+    hitbox: { width: 28, height: 64 },
   },
   {
     ...CHIBI[2],
@@ -130,6 +143,7 @@ const SPRITES: CharacterDef[] = [
     tagline: '原画立绘 · 电光少女',
     sprite: seedSprite,
     spriteScale: 1.2,
+    hitbox: { width: 28, height: 64 },
   },
 ];
 
