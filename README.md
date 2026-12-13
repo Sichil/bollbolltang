@@ -91,7 +91,7 @@ __boll.CONFIG.physics.gravity = 1100;    // 实时改重力，下一帧生效
 | **白龙** | 手绘 Q 版 | 角、翼、龙尾 + 星形徽记 | 白 + 淡紫 |
 | **星芽** | 手绘 Q 版 | 电光马尾 + 耳机 + 闪电徽记 | 紫 + 青 |
 
-- **原画立绘**：`public/characters/*.webp`，透明底，由 [`scripts/prepare_sprites.py`](scripts/prepare_sprites.py) 从白底参考图抠图 + 缩放得到；游戏里直接 `drawImage`，左右朝向靠镜像。
+- **原画立绘**：`src/assets/characters/*.webp`，透明底，由 [`scripts/prepare_sprites.py`](scripts/prepare_sprites.py) 从白底参考图抠图 + 缩放得到；在角色表里 `import` 进来，Vite 会输出带内容哈希的地址（改图即换 URL，不会被浏览器旧缓存拖住），游戏里直接 `drawImage`，左右朝向靠镜像。
 - 抠图后会残留少量"被头发/裙摆围住的白块"（flood fill 进不去）。用 [`scripts/find_holes.py`](scripts/find_holes.py) 出带编号的预览图标出这些白块，再用 [`scripts/punch_holes.py`](scripts/punch_holes.py) 按坐标挖成透明：`python scripts/punch_holes.py public/characters/fish.webp --points "97,383;513,377"`。
 - **手绘 Q 版**：由 [`src/render/chibi.ts`](src/render/chibi.ts) 用 Canvas 现画，零素材依赖。
 - 两套都走同一个 `drawCharacter()`：立绘没加载完或加载失败时自动回落到手绘版本，不会白屏。
@@ -115,12 +115,16 @@ __boll.CONFIG.physics.gravity = 1100;    // 实时改重力，下一帧生效
   dress: { main, shade, trim, apron? },
   eye, accent, bow,
   shell, trail,
-  sprite: 'characters/my-char.webp', // 放在 public/characters/ 下
-  spriteScale: 1.2,                  // 相对 128 单位身高，按立绘比例微调
+  sprite: myCharSprite,             // 顶部 import 进来，文件放 src/assets/characters/
+  spriteScale: 1.2,                 // 相对 128 单位身高，按立绘比例微调
 }
 ```
 
-准备透明底 WebP：
+```ts
+import myCharSprite from '../assets/characters/my-char.webp';
+```
+
+准备透明底 WebP（脚本默认输出到 `src/assets/characters/`）：
 
 ```bash
 python scripts/prepare_sprites.py 原图.png my-char --height 800
@@ -204,7 +208,7 @@ bollbolltang/
 ├─ vite.config.ts            # base: '/bollbolltang/'
 ├─ .github/workflows/deploy.yml
 ├─ public/
-│  ├─ characters/            # 原画立绘（透明底 WebP，由 scripts/prepare_sprites.py 生成）
+│  ├─ assets/characters/     # 原画立绘（透明底 WebP，由 scripts/prepare_sprites.py 生成）
 │  ├─ favicon.svg / .nojekyll / THIRD_PARTY.md
 ├─ src/
 │  ├─ main.ts                # 装配、主循环、暂停、画质档位
@@ -324,7 +328,7 @@ Chrome DevTools Protocol 截图/探针工具，不参与构建，可按需删除
 
 - 代码：[MIT](LICENSE)。
 - 美术：
-  - 三个原画立绘 `public/characters/*.webp` 为本项目自备角色图（三视图裁正面 + 白底抠图 + 缩放），不来自第三方素材库。
+  - 三个原画立绘 `src/assets/characters/*.webp` 为本项目自备角色图（三视图裁正面 + 白底抠图 + 缩放），不来自第三方素材库。
   - 其余角色、地形、特效都是 `src/render/` 里的 Canvas 2D 程序化绘制，无位图素材。
 - 音效：由 `src/audio/sfx.ts` 用 WebAudio 实时合成，无音频文件。
 - 如需更强的打击感，可按 [`public/THIRD_PARTY.md`](public/THIRD_PARTY.md) 的说明放入 **CC0** 音效文件并登记来源；文件缺失时会自动回落到合成音。

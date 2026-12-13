@@ -1,9 +1,13 @@
 /**
  * 角色表。两类角色可以混用：
  *  - 手绘 chibi：靠配色 + 特征开关由 Canvas 现场画出来（无素材依赖）
- *  - 原画立绘：给 sprite 路径，直接贴 PNG/WebP（没加载好会回落到手绘版本）
+ *  - 原画立绘：sprite 指向 Vite 处理过的图片地址（带内容哈希，改图即换 URL，不会被浏览器缓存拖住）
  * 只影响外观，不影响数值平衡。
  */
+import fishSprite from '../assets/characters/fish.webp';
+import gptSprite from '../assets/characters/gpt.webp';
+import seedSprite from '../assets/characters/seed.webp';
+
 export interface CharacterDef {
   id: string;
   name: string;
@@ -40,7 +44,7 @@ export interface CharacterDef {
   /** 炮弹主色与拖尾色 */
   shell: string;
   trail: string;
-  /** 立绘路径（相对 public/），例如 'characters/fish.webp' */
+  /** 立绘地址（由 `import xxx from '...webp'` 得到，构建后自带内容哈希） */
   sprite?: string;
   /** 立绘相对手绘身高（128 单位）的缩放，默认 1.15 */
   spriteScale?: number;
@@ -108,7 +112,7 @@ const SPRITES: CharacterDef[] = [
     id: 'fish-art',
     name: '大肥鱼',
     tagline: '原画立绘 · 蓝鲸女仆',
-    sprite: 'characters/fish.webp',
+    sprite: fishSprite,
     spriteScale: 1.1,
   },
   {
@@ -116,7 +120,7 @@ const SPRITES: CharacterDef[] = [
     id: 'gpt-art',
     name: 'gpt',
     tagline: '原画立绘 · 银鳞龙姬',
-    sprite: 'characters/gpt.webp',
+    sprite: gptSprite,
     spriteScale: 1.2,
   },
   {
@@ -124,7 +128,7 @@ const SPRITES: CharacterDef[] = [
     id: 'seed-art',
     name: 'seed',
     tagline: '原画立绘 · 电光少女',
-    sprite: 'characters/seed.webp',
+    sprite: seedSprite,
     spriteScale: 1.2,
   },
 ];

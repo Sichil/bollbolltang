@@ -31,16 +31,17 @@ describe('角色表', () => {
     expect(getCharacter(undefined).id).toBe(DEFAULT_CHARACTER_ID);
   });
 
-  it('立绘角色的资源路径唯一且文件存在', () => {
+  it('立绘角色的资源地址唯一且文件存在', () => {
     const arts = CHARACTERS.filter((c) => c.sprite);
     expect(arts.length).toBeGreaterThanOrEqual(3);
 
-    const paths = arts.map((c) => c.sprite as string);
-    expect(new Set(paths).size).toBe(paths.length);
+    const urls = arts.map((c) => c.sprite as string);
+    expect(new Set(urls).size).toBe(urls.length);
 
-    for (const p of paths) {
-      expect(p).toMatch(/^characters\/[a-z-]+\.webp$/);
-      expect(existsSync(join(process.cwd(), 'public', p))).toBe(true);
+    for (const url of urls) {
+      expect(url).toMatch(/\.webp(\?.*)?$/);
+      const file = url.split('/').pop()!.split('?')[0];
+      expect(existsSync(join(process.cwd(), 'src', 'assets', 'characters', file))).toBe(true);
     }
   });
 

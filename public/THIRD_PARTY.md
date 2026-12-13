@@ -4,7 +4,7 @@
 角色、地形、特效全部由 `src/render/` 里的 Canvas 2D 代码程序化绘制，
 音效由 `src/audio/sfx.ts` 用 WebAudio 实时合成。
 
-`public/characters/` 下的三个立绘（大肥鱼 / gpt / seed）是本项目自备的角色图，
+`src/assets/characters/` 下的三个立绘（大肥鱼 / gpt / seed）是本项目自备的角色图，
 经 `scripts/prepare_sprites.py` 从白底参考图抠图、缩放后以 WebP 存放，供游戏内使用。
 
 ## 如何接入 CC0 音效（可选）

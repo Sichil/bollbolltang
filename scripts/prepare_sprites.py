@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-OUT_DIR = Path(__file__).resolve().parent.parent / "public" / "characters"
+OUT_DIR = Path(__file__).resolve().parent.parent / "src" / "assets" / "characters"
 
 
 def cutout(img: Image.Image, tol: int = 30) -> Image.Image:

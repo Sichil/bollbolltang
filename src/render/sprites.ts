@@ -1,16 +1,14 @@
 import type { CharacterDef } from '../game/characters';
 
 /**
- * 立绘加载：角色定义里给了 sprite 就走图片，图片没加载好就自动回落到手绘 chibi。
- * 路径统一拼 import.meta.env.BASE_URL，GitHub Pages 子路径下也正常。
+ * 立绘加载：角色定义里的 sprite 已经是 Vite 处理过的地址（带内容哈希、带 base），
+ * 图片没加载好就自动回落到手绘 chibi。
  */
 const images = new Map<string, HTMLImageElement>();
 const pending = new Map<string, Promise<void>>();
 
 export function spriteUrl(def: CharacterDef): string | null {
-  if (!def.sprite) return null;
-  const base = import.meta.env.BASE_URL ?? '/';
-  return `${base}${def.sprite.replace(/^\//, '')}`;
+  return def.sprite ?? null;
 }
 
 export function preloadSprite(def: CharacterDef): Promise<void> {
