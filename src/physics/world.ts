@@ -343,8 +343,11 @@ export class World {
       const x = clamp(b.position.x, bounds.min, bounds.max);
       const hitEdge = x !== b.position.x;
       const atMax = x >= bounds.max - 0.001;
+      const atMin = x <= bounds.min + 0.001;
       const dir = this.moveDir[side];
-      const pushingOut = dir !== 0 && (atMax ? dir > 0 : dir < 0);
+      // 必须"人就在边界上"且"还往边界外顶"才算撞墙。
+      // 只看方向的话，人在场地中间往左走也会被当成撞墙（墙会莫名闪光、还不扣预算）。
+      const pushingOut = (atMax && dir > 0) || (atMin && dir < 0);
 
       if (hitEdge) {
         const vx = b.velocity.x;

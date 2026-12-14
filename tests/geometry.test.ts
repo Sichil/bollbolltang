@@ -278,6 +278,35 @@ describe('几何空间对局', () => {
     expect(m.state.player.x).toBeLessThan(atWall - 80);
   });
 
+  it('不在墙边时正常移动不会误触发撞墙', () => {
+    const m = new Match({ seed: 63, mapId: 'geometry' });
+    m.start('normal', 63, undefined, 'geometry');
+    let blocked = 0;
+    m.on((e) => {
+      if (e.type === 'blocked') blocked += 1;
+    });
+
+    const startX = m.state.player.x;
+    const budget0 = m.state.moveLeftMs;
+
+    // 场地中间往左走：不该有任何撞墙反馈，预算要正常扣
+    m.setMove(-1);
+    stepFor(m, 800);
+    m.setMove(0);
+
+    expect(m.state.player.x).toBeLessThan(startX - 60);
+    expect(blocked).toBe(0);
+    expect(m.state.moveLeftMs).toBeLessThan(budget0 - 700);
+
+    // 往右走同理（此时离右边界还很远）
+    const budget1 = m.state.moveLeftMs;
+    m.setMove(1);
+    stepFor(m, 500);
+    m.setMove(0);
+    expect(blocked).toBe(0);
+    expect(m.state.moveLeftMs).toBeLessThan(budget1 - 400);
+  });
+
   it('重开保持地图不变', () => {
     const m = new Match({ seed: 12, mapId: 'geometry' });
     m.start('normal', 12, undefined, 'geometry');
