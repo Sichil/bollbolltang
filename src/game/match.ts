@@ -367,6 +367,9 @@ export class Match {
         case 'shellObstacleBump':
           this.emit({ type: 'bump', impact: ev.impact, x: ev.x, y: ev.y, kind: 'obstacle' });
           break;
+        case 'fighterBlocked':
+          this.emit({ type: 'blocked', side: ev.side, x: ev.x, y: ev.y });
+          break;
         case 'shellSettled':
           this.emit({ type: 'settle', x: ev.x, y: ev.y });
           this.finishShot();
@@ -420,13 +423,15 @@ export class Match {
       f.power = Math.min(100, f.power + this.cfg.launch.chargeRate * dtMs);
     }
 
-    // 移动预算：只在玩家按住方向键时消耗
+    // 移动预算：只在玩家按住方向键、且角色真的在走的时候消耗。
+    // （顶着空气墙/地图边界空转不吃预算，否则会"卡在墙边动不了"）
     if (this.movingDir !== 0) {
       if (this.state.turn !== 'player' || (this.state.phase !== 'aiming' && this.state.phase !== 'charging')) {
         this.movingDir = 0;
         this.world.setMove('player', 0);
       } else {
-        this.state.moveLeftMs = Math.max(0, this.state.moveLeftMs - dtMs);
+        const moved = Math.abs(this.world.movedDx('player')) > 0.03;
+        if (moved) this.state.moveLeftMs = Math.max(0, this.state.moveLeftMs - dtMs);
         if (this.state.moveLeftMs === 0) {
           this.movingDir = 0;
           this.world.setMove('player', 0);

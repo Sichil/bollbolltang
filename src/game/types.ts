@@ -64,6 +64,7 @@ export type PhysicsEvent =
   | { type: 'shellExplode'; impact: number; x: number; y: number }
   | { type: 'shellTerrainBump'; impact: number; x: number; y: number }
   | { type: 'shellObstacleBump'; impact: number; x: number; y: number }
+  | { type: 'fighterBlocked'; side: Side; x: number; y: number }
   | { type: 'shellSettled'; x: number; y: number }
   | { type: 'shellOut'; x: number; y: number };
 
@@ -72,6 +73,7 @@ export type MatchEvent =
   | { type: 'hit'; side: Side; damage: number; x: number; y: number }
   | { type: 'blast'; x: number; y: number }
   | { type: 'bump'; impact: number; x: number; y: number; kind?: 'terrain' | 'obstacle' }
+  | { type: 'blocked'; side: Side; x: number; y: number }
   | { type: 'settle'; x: number; y: number }
   | { type: 'turn'; side: Side; wind: number; round: number }
   | { type: 'gameover'; winner: Side | null }

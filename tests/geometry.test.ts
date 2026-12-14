@@ -254,6 +254,30 @@ describe('几何空间对局', () => {
     expect(meadow.world.obstacles).toBeNull();
   });
 
+  it('贴着空气墙不会卡死：不白扣移动预算，还能走回来', () => {
+    const m = new Match({ seed: 63, mapId: 'geometry' });
+    m.start('normal', 63, undefined, 'geometry');
+    const bounds = fighterBounds(m.map, CONFIG);
+
+    m.setMove(1);
+    stepFor(m, 1200);
+    const atWall = m.state.player.x;
+    expect(atWall).toBeCloseTo(bounds.player.max, 0);
+    const budget = m.state.moveLeftMs;
+    expect(budget).toBeGreaterThan(500);
+
+    // 继续顶着墙：位置不动，预算也不能掉（以前会被墙吃光，然后整回合都动不了）
+    stepFor(m, 1500);
+    expect(m.state.player.x).toBeCloseTo(atWall, 1);
+    expect(m.state.moveLeftMs).toBeCloseTo(budget, 0);
+
+    // 回头能走
+    m.setMove(-1);
+    stepFor(m, 500);
+    m.setMove(0);
+    expect(m.state.player.x).toBeLessThan(atWall - 80);
+  });
+
   it('重开保持地图不变', () => {
     const m = new Match({ seed: 12, mapId: 'geometry' });
     m.start('normal', 12, undefined, 'geometry');

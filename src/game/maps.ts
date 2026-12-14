@@ -27,9 +27,9 @@ export interface MapDef {
 
 /**
  * 空气墙与角色活动范围之间的余量：
- * 角色中心最多走到「虚空边界 - 64」，因此看起来停在墙前，不会贴着边界。
+ * 角色中心最多走到「虚空边界 - 48」，人物身体还留一条缝，看得出是被墙挡住，而不是卡住。
  */
-export const AIR_WALL_GAP = 64;
+export const AIR_WALL_GAP = 48;
 
 export const MAPS: MapDef[] = [
   {

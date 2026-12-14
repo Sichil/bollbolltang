@@ -57,6 +57,11 @@ export class World {
   private fighters: Record<Side, Matter.Body>;
   private sizes!: Record<Side, { width: number; height: number }>;
   private moveDir: Record<Side, -1 | 0 | 1> = { player: 0, ai: 0 };
+  /** 本步实际横向位移（引擎积分之后测量）：Match 用它判断"是否真的走了"。 */
+  private moveDx: Record<Side, number> = { player: 0, ai: 0 };
+  /** 本步是否在顶着边界往外推（这种输入不消耗移动预算）。 */
+  private blockedPushing: Record<Side, boolean> = { player: false, ai: false };
+  private lastBlockAt: Record<Side, number> = { player: -9999, ai: -9999 };
   private grounded: Record<Side, boolean> = { player: false, ai: false };
   private shell: Matter.Body | null = null;
   private obstacleField: ObstacleField | null = null;
@@ -181,7 +186,7 @@ export class World {
     const center = this.map?.center;
     if (!center) return;
     const { height } = this.cfg.world;
-    const thickness = 90;
+    const thickness = 40;
     const mask = CAT.fighter;
     this.barriers = [center.left, center.right].map((x) =>
       Bodies.rectangle(x, height / 2, thickness, height * 2.6, {
@@ -304,7 +309,7 @@ export class World {
   }
 
   private applyMove(): void {
-    const { moveSpeed, minX, maxX } = this.cfg.fighter;
+    const { moveSpeed } = this.cfg.fighter;
     const maxVx = 4.6; // px/step，防止被击退或碰撞弹飞
     for (const side of ['player', 'ai'] as const) {
       const b = this.fighters[side];
@@ -321,15 +326,44 @@ export class World {
         Body.setVelocity(b, { x: clamp(v.x * 0.93, -maxVx, maxVx), y: v.y });
       }
       // 有空气墙的地图按侧收紧活动范围，角色停在墙前而不是贴着边界。
-      const bounds = this.bounds?.[side] ?? { min: minX, max: maxX };
-      const x = clamp(b.position.x, bounds.min, bounds.max);
-      if (x !== b.position.x) {
-        Body.setPosition(b, { x, y: b.position.y });
-        Body.setVelocity(b, { x: 0, y: b.velocity.y });
-      }
       Body.setAngle(b, 0);
       Body.setAngularVelocity(b, 0);
     }
+  }
+
+  /**
+   * 边界修正放在引擎积分之后：位置永远不会越界（贴墙时不会出现半像素抖动），
+   * 而且只抵消"往墙里顶"的那部分速度 —— 若整个清零，就没法再往回走。
+   */
+  private clampToBounds(): void {
+    const { minX, maxX } = this.cfg.fighter;
+    for (const side of ['player', 'ai'] as const) {
+      const b = this.fighters[side];
+      const bounds = this.bounds?.[side] ?? { min: minX, max: maxX };
+      const x = clamp(b.position.x, bounds.min, bounds.max);
+      const hitEdge = x !== b.position.x;
+      const atMax = x >= bounds.max - 0.001;
+      const dir = this.moveDir[side];
+      const pushingOut = dir !== 0 && (atMax ? dir > 0 : dir < 0);
+
+      if (hitEdge) {
+        const vx = b.velocity.x;
+        const kept = atMax ? Math.min(vx, 0) : Math.max(vx, 0);
+        Body.setPosition(b, { x, y: b.position.y });
+        Body.setVelocity(b, { x: kept, y: b.velocity.y });
+      }
+
+      this.blockedPushing[side] = pushingOut;
+      if (pushingOut && this.timeMs - this.lastBlockAt[side] > 480) {
+        this.lastBlockAt[side] = this.timeMs;
+        this.events.push({ type: 'fighterBlocked', side, x, y: b.position.y });
+      }
+    }
+  }
+
+  /** 上一步真正走了多少像素（负数=往左）。 */
+  movedDx(side: Side): number {
+    return this.moveDx[side];
   }
 
   /** 受击击退：物理表现放在这里，伤害数值由 Match 决定。 */
@@ -557,11 +591,21 @@ export class World {
     this.applyFighterGravity(dtMs);
     this.applyMove();
     this.applyShellDynamics(dtMs);
+    const beforeX = { player: this.fighters.player.position.x, ai: this.fighters.ai.position.x };
     Engine.update(this.engine, dtMs);
+    this.clampToBounds();
+    this.measureMove(beforeX);
     if (shellFrom && this.shell) this.bounceOffObstacles(shellFrom, this.posOf(this.shell));
     this.refreshGrounded();
     this.inspectShell(dtMs);
     this.syncNow();
+  }
+
+  /** 引擎积分之后量一次真实位移；顶着墙空转记为 0，避免白扣移动预算。 */
+  private measureMove(before: Record<Side, number>): void {
+    for (const side of ['player', 'ai'] as const) {
+      this.moveDx[side] = this.blockedPushing[side] ? 0 : this.fighters[side].position.x - before[side];
+    }
   }
 
   private syncNow(): void {
@@ -636,6 +680,8 @@ export class World {
     this.slowMs = 0;
     this.hitFlags = { player: false, ai: false };
     this.moveDir = { player: 0, ai: 0 };
+    this.moveDx = { player: 0, ai: 0 };
+    this.lastBlockAt = { player: -9999, ai: -9999 };
     this.refreshGrounded();
     this.syncNow();
     this.prev = {

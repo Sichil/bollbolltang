@@ -64,6 +64,8 @@ export class Renderer {
   private decals: Decal[] = [];
   private time = 0;
   private scifi = false;
+  /** 撞墙高亮剩余强度（0-1）。 */
+  private wallFlash = 0;
   private dpr = 1;
   private dprCap = 2;
   private terrainCache: { model: TerrainModel; version: number; runs: TerrainPaths[] } | null = null;
@@ -169,6 +171,14 @@ export class Renderer {
         if (e.impact > 500) this.camera.shake(obstacle ? 3.5 : 2.5, 140);
         break;
       }
+      case 'blocked': {
+        // 撞到空气墙 / 地图边界：给一次冷色火花 + 墙面闪一下，明确"是墙挡住的"
+        const color = this.scifi ? 'rgba(126, 240, 255, 0.85)' : 'rgba(255, 255, 255, 0.75)';
+        this.particles.burst(e.x, e.y, 6, { color, size: 2.6, gravity: 40, life: 0.3 }, 110);
+        this.particles.spawn(e.x, e.y, 0, 0, { color, size: 13, ring: true, gravity: 0, life: 0.28 });
+        this.wallFlash = 1;
+        break;
+      }
       case 'settle':
         if (this.scifi) {
           this.particles.burst(e.x, e.y, 6, { color: 'rgba(126, 232, 255, 0.55)', size: 3, gravity: -30, life: 0.45 }, 70);
@@ -199,6 +209,7 @@ export class Renderer {
 
   draw(match: Match, alpha: number, dtMs: number): void {
     this.time += dtMs;
+    this.wallFlash = Math.max(0, this.wallFlash - dtMs / 420);
     const ctx = this.ctx;
     const data = match.world.renderData(alpha);
     const state = match.state;
@@ -707,19 +718,20 @@ export class Renderer {
     const center = map.center;
     if (!center) return;
     const ctx = this.ctx;
+    const flash = this.wallFlash;
     ctx.save();
     for (const x of [center.left, center.right]) {
       const g = ctx.createLinearGradient(x - 26, 0, x + 26, 0);
       g.addColorStop(0, 'rgba(48, 140, 220, 0)');
-      g.addColorStop(0.5, SCIFI.wallFill);
+      g.addColorStop(0.5, flash > 0 ? `rgba(126, 240, 255, ${0.1 + flash * 0.22})` : SCIFI.wallFill);
       g.addColorStop(1, 'rgba(48, 140, 220, 0)');
       ctx.fillStyle = g;
       ctx.fillRect(x - 26, -200, 52, 1400);
 
       // 向上的能量流
       ctx.save();
-      ctx.strokeStyle = SCIFI.wall;
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = flash > 0 ? 'rgba(200, 250, 255, 0.9)' : SCIFI.wall;
+      ctx.lineWidth = 2 + flash * 2;
       ctx.setLineDash([16, 26]);
       ctx.lineDashOffset = (this.time / 22) % 42;
       ctx.beginPath();

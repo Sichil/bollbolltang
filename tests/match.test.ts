@@ -156,6 +156,27 @@ describe('回合状态机', () => {
     expect(winds.size).toBeGreaterThan(1);
   });
 
+  it('走到地图边界后不会白扣预算，也能退回来', () => {
+    const m = new Match({ seed: 15 });
+    m.start('normal', 15);
+    m.setMove(-1);
+    stepFor(m, 3000);
+    const atEdge = m.state.player.x;
+    expect(atEdge).toBeLessThanOrEqual(CONFIG.fighter.minX + 1);
+    expect(atEdge).toBeLessThan(120);
+
+    const budget = m.state.moveLeftMs;
+    expect(budget).toBeGreaterThan(300);
+    // 顶着边界继续按：预算不掉
+    stepFor(m, 900);
+    expect(m.state.moveLeftMs).toBeCloseTo(budget, 0);
+
+    m.setMove(1);
+    stepFor(m, 400);
+    m.setMove(0);
+    expect(m.state.player.x).toBeGreaterThan(atEdge + 30);
+  });
+
   it('暂停冻结物理，恢复后继续', () => {
     const m = new Match({ seed: 61 });
     m.start('normal', 61);
