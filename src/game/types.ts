@@ -55,12 +55,15 @@ export interface MatchState {
   /** 双方角色 id（只影响外观，见 characters.ts）。 */
   playerChar: string;
   aiChar: string;
+  /** 当前地图 id（见 maps.ts）。 */
+  mapId: string;
 }
 
 export type PhysicsEvent =
   | { type: 'shellFighterHit'; side: Side; impact: number; x: number; y: number }
   | { type: 'shellExplode'; impact: number; x: number; y: number }
   | { type: 'shellTerrainBump'; impact: number; x: number; y: number }
+  | { type: 'shellObstacleBump'; impact: number; x: number; y: number }
   | { type: 'shellSettled'; x: number; y: number }
   | { type: 'shellOut'; x: number; y: number };
 
@@ -68,7 +71,7 @@ export type MatchEvent =
   | { type: 'launch'; side: Side; x: number; y: number; angleDeg: number; power: number }
   | { type: 'hit'; side: Side; damage: number; x: number; y: number }
   | { type: 'blast'; x: number; y: number }
-  | { type: 'bump'; impact: number; x: number; y: number }
+  | { type: 'bump'; impact: number; x: number; y: number; kind?: 'terrain' | 'obstacle' }
   | { type: 'settle'; x: number; y: number }
   | { type: 'turn'; side: Side; wind: number; round: number }
   | { type: 'gameover'; winner: Side | null }

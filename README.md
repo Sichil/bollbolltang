@@ -7,15 +7,20 @@
 
 - 在线地址（GitHub Pages 项目站点）：<https://sichil.github.io/bollbolltang/>
 - 技术栈：Vite 7 + TypeScript 5 + Canvas 2D + Matter.js 0.20
+- 两张地图：**几何空间**（科幻黑 · 中部虚空 + 空气墙 + 随机空心几何障碍）与 **晴空草原**（经典起伏地形）
 - 无后端、无密钥、无运行时外部请求；构建产物即部署产物
 
-| 开始页：选角色 + 难度 | 对局 |
+| 开始页：选角色 + 选地图 + 难度 | 对局：几何空间 |
 | --- | --- |
 | ![开始页](docs/screenshot-start.png) | ![对局画面](docs/screenshot-game.png) |
 
-| 出手瞬间 |
+| 出手瞬间 | 中部随机几何障碍 |
+| --- | --- |
+| ![炮弹飞行](docs/screenshot-flight.png) | ![几何障碍](docs/screenshot-obstacle.png) |
+
+| 晴空草原（经典图） |
 | --- |
-| ![炮弹飞行](docs/screenshot-flight.png) |
+| ![草原对局](docs/screenshot-meadow.png) |
 
 <p align="center">
   <img src="docs/screenshot-mobile.png" width="260" alt="手机竖屏布局" />
@@ -46,6 +51,7 @@ npm run test     # 单元测试 + 无头整局对战测试
 | --- | --- |
 | `?debug=1` | 左上角显示 FPS / 阶段 / 风 / 血量 / 种子，并暴露 `window.__boll` 便于调参 |
 | `?seed=20240608` | 固定随机种子（地形、风向、AI 误差都可复现同一条轨迹） |
+| `?map=geometry` / `?map=meadow` | 直接指定地图（`geometry` 几何空间、`meadow` 晴空草原） |
 
 ```js
 // 浏览器控制台（?debug=1 时可用）
@@ -75,6 +81,7 @@ __boll.CONFIG.physics.gravity = 1100;    // 实时改重力，下一帧生效
 - 每回合有移动距离上限（蓝色进度条）和 35 秒出手时限，超时会按当前角度自动发射。
 - 蓄力越久初速越大；角度限制在 8°–85°。
 - 开局前可选角色，**只影响外观，不影响数值**；AI 每局会随机用另一个角色当对手。
+- 开局前可选地图，两张图的地形机制不同（见下节）。
 
 ---
 
@@ -162,6 +169,58 @@ python scripts/prepare_sprites.py 原图.png my-char --height 800
 
 ---
 
+## 地图
+
+开始页中间可以横滑选图，选择会记在 `localStorage`（`?map=` 参数可覆盖）。
+
+| 地图 | 风格 | 地形机制 |
+| --- | --- | --- |
+| **几何空间**（新，默认） | 科幻黑：近黑底 + 冷色霓虹、星点、发光棱线、深渊网格 | 两侧各一块平台，中间是**虚空空白区** + 两道**空气墙**；战斗过程中中部会随机长出空心几何障碍物 |
+| **晴空草原** | 白天草原：蓝天、云、草坡 | 连续起伏地形，无遮挡，最经典的一对一 |
+
+### 几何空间的三条规则
+
+1. **两侧对峙**：双方各站一块平台（左 688px / 右 700px 基准高度），出生点附近压平，站位稳定、瞄准干净。
+2. **空气墙**：虚空两侧（x=470 / x=1130）各立一道只挡角色的隐形墙（Matter 碰撞分组 `barrier`）：
+   - 角色最多走到墙前 64px（`AIR_WALL_GAP`），**进不去、也贴不近**；
+   - 炮弹的碰撞掩码里没有 `barrier` 位，所以**照常穿墙飞过**。
+3. **虚空**：中间那段高度图整段填成世界之外的 `VOID_Y`，所以那里没有地面。
+   打短的炮弹会直接掉进虚空消失，没有落地爆炸 —— 这张图的容错更低。
+
+### 中部随机几何障碍
+
+- 开局 900ms 后出现第一个，之后每隔 1.65–2.9s 随机长一个，同时最多 2 个，位置/大小/自转都由种子随机。
+- 形状从圆环 / 三角 / 方正 / 五边 / 六边形里随机，半径 42–88，只会出现在中部虚空范围内。
+- 生命周期：**380ms 放大（带轻微过冲）→ 1500ms 停留 → 520ms 缩小并淡出**，然后消失。
+- 它们是**空心**的：只有描边（12px 的环）挡炮弹，环中间可以直接穿过去 —— 既是障碍，也是「钻环」的机会。
+- 实现上不走 Matter 刚体，而是解析几何（[`src/physics/obstacles.ts`](src/physics/obstacles.ts)）：
+  每步沿位移采样 3 个点，算点到描边的最近距离与法线，命中就把炮弹推出环外并按法线反弹（弹性 0.58）。
+  这样碰撞带和缩放动画天然同步，「环中间能穿过」也不用给多边形挖洞。
+- 视觉：`#7ef0ff` 霓虹描边 + 外发光 + 内侧高光，出现瞬间有一圈扩散冲击环。
+
+### 怎么再加一张地图
+
+[`src/game/maps.ts`](src/game/maps.ts) 里往 `MAPS` 追加一条就行，开始页会自动多一张卡：
+
+```ts
+{
+  id: 'my-map',
+  name: '新地图',
+  tagline: '一句话介绍（悬停提示）',
+  hint: '选图卡上的一行机制提示',
+  theme: 'scifi' | 'meadow',          // 决定渲染风格
+  terrain: 'twin-platform' | 'rolling',
+  center: { left, right } | null,     // 中间虚空 + 空气墙范围
+  platformY: [left, right],           // twin-platform 时两侧平台基准高度
+  obstacles: true | false,            // 中部随机几何障碍
+}
+```
+
+缩略图由 [`src/render/mapPreview.ts`](src/render/mapPreview.ts) 按 `theme` / `center` 现画。
+若要第三种美术风格，需要再补一套 `theme.ts` 调色板，并在 `renderer.ts` 的分支里接上。
+
+---
+
 ## 物理与手感
 
 - **Matter.js 负责刚体运动与碰撞**：炮弹是圆形刚体，撞地形会反弹、衰减、停下；角色是带倒角的矩形刚体（固定朝向）。
@@ -187,6 +246,8 @@ python scripts/prepare_sprites.py 原图.png my-char --height 800
 | 回合时限 | `turn.timeLimitMs` / `resolveDelayMs` |
 | 地形起伏 | `terrain.amplitude` / `baseline` / `maxSlope` / `spawnFlatRadius` |
 | 地形破坏（可选） | `terrain.destruction.enabled` |
+| 中部几何障碍的节奏/尺寸/数量 | `obstacles.growMs` / `holdMs` / `shrinkMs` / `minGapMs` / `maxActive` / `minRadius` / `maxRadius` / `thickness` |
+| 障碍出现的位置范围 | `obstacles.spawnTop` / `spawnBottom` / `edgePadX` |
 | 画质档位 | `effects.maxParticles` / `effects.shadow` / `physics.*Iterations` |
 
 改完刷新页面即可生效；`?debug=1` 还能在控制台直接改 `__boll.CONFIG` 试手感。
@@ -218,37 +279,43 @@ bollbolltang/
 ├─ vite.config.ts            # base: '/bollbolltang/'
 ├─ .github/workflows/deploy.yml
 ├─ public/
-│  ├─ assets/characters/     # 原画立绘（透明底 WebP，由 scripts/prepare_sprites.py 生成）
 │  ├─ favicon.svg / .nojekyll / THIRD_PARTY.md
 ├─ src/
 │  ├─ main.ts                # 装配、主循环、暂停、画质档位
 │  ├─ styles.css
 │  ├─ game/
-│  │  ├─ config.ts           # 所有可调参数
+│  │  ├─ config.ts           # 所有可调参数（含中部障碍节奏）
+│  │  ├─ maps.ts             # 地图表（风格 / 地形 / 虚空范围 / 障碍开关）
 │  │  ├─ characters.ts       # 角色表（配色 + 特征开关）
 │  │  ├─ match.ts            # 回合状态机（纯逻辑，可在 Node 里跑）
 │  │  ├─ ballistics.ts       # 确定性试射（AI 与瞄准提示共用）
 │  │  ├─ ai.ts               # 启发式瞄准 + 难度误差
 │  │  ├─ math.ts / rng.ts / types.ts
 │  ├─ physics/
-│  │  ├─ world.ts            # Matter 世界、炮弹生命周期、地形分段
-│  │  └─ terrain.ts          # 高度图生成 / 采样 / 挖坑
+│  │  ├─ world.ts            # Matter 世界、碰撞分组、炮弹生命周期、地形分段
+│  │  ├─ terrain.ts          # 高度图生成 / 采样 / 挖坑 / 虚空段
+│  │  ├─ obstacles.ts        # 中部空心几何障碍：生成、放大缩小、描边碰撞
+│  │  └─ ...
 │  ├─ render/
-│  │  ├─ renderer.ts         # 场景、角色、炮弹、粒子、屏外指示
+│  │  ├─ renderer.ts         # 场景（草原 / 科幻黑双套）、角色、炮弹、粒子、屏外指示
+│  │  ├─ mapPreview.ts       # 选图卡缩略图
 │  │  ├─ chibi.ts            # 角色绘制入口：有立绘贴图就 drawImage，否则手绘 Q 版
 │  │  ├─ sprites.ts          # 立绘加载/缓存（带失败回落）
 │  │  ├─ camera.ts           # 自适应缩放、跟随、震动
 │  │  ├─ particles.ts / theme.ts
+│  ├─ assets/characters/     # 原画立绘（透明底 WebP，由 scripts/prepare_sprites.py 生成）
 │  ├─ input/controls.ts      # 键盘 / 指针 / 触屏 → 游戏动作
 │  ├─ ui/hud.ts, ui/screens.ts
 │  └─ audio/sfx.ts           # WebAudio 合成音效（可换成 CC0 文件）
-├─ tests/                    # 37 个测试：地形、弹道、AI、角色、回合、无头整局
+├─ tests/                    # 52 个测试：地形/地图、弹道、AI、角色、回合、障碍、无头整局
 └─ scripts/                  # 立绘处理 + 开发用截图/探针脚本（不参与构建）
 ```
 
 **地形与碰撞为什么不会错位**：地形只有一份「高度图」（257 个采样的 y 值）——
 物理按它生成静态分段刚体，渲染按同一数组填充地表和土层，两边天然同步。
 若开启地形破坏，挖坑改的也是这份数组，然后重建受影响的分段。
+「几何空间」的虚空就是把中间一段采样填成世界外的高度：物理上等于空无一物，
+渲染按 `solidRuns()` 拆成两段路径，于是两边各成一块平台、中间留黑。
 
 ---
 
@@ -311,6 +378,7 @@ npm run test
 覆盖：
 
 - `tests/terrain.test.ts`：同种子同地形、值域、坡度上限、出生点平缓。
+- `tests/geometry.test.ts`：几何空间的双平台/虚空/连续地面段、空气墙范围、障碍生成范围与节奏、放大→缩小→消失、圆环与多边形**空心**判定、同种子节奏一致、角色被墙拦住、炮弹穿墙、撞环反弹。
 - `tests/ballistics.test.ts`：重力下落、风向偏移、力度射程、同输入逐点一致、不越界。
 - `tests/ai.test.ts`：困难档命中率、难度误差排序、自伤保护、求解耗时、反向瞄准。
 - `tests/characters.test.ts`：角色 id 唯一、未知 id 回落、AI 不与自己同角色、选择带入对局、重开保留选择、同种子可复现。
@@ -324,8 +392,10 @@ Chrome DevTools Protocol 截图/探针工具，不参与构建，可按需删除
 
 ## 已知限制
 
-- 单张地图主题（地形随机，但美术只有一套白天场景）。
-- 无联网对战、无排行榜、无存档；刷新页面即重开。
+- 两张地图、两种美术风格（草原 / 科幻黑），没有换肤系统。
+- 「几何空间」的 AI 求解只算地形不算中部障碍物：障碍恰好挡在弹道上时会被弹开，**对双方一视同仁**，不针对 AI 作弊；想要更稳的手感可以把 `obstacles.maxActive` 调成 1 或把 `minGapMs` 拉大。
+- 中部障碍只在几何空间启用，且不做地形破坏（虚空本来就没有地面）。
+- 无联网对战、无排行榜、无存档；刷新页面即重开（角色/地图选择会记住）。
 - 地形破坏是**可选开关**，默认关闭（`terrain.destruction.enabled`）。开启后炮弹落地会挖坑并重建受影响的碰撞分段；视觉与物理仍来自同一份高度图，但坑边缘会有轻微锯齿。
 - 触屏不支持双指缩放；竖屏时相机会自动把双方纳入画面，角色会显得较小，横屏体验更好。
 - 物理求解器在不同设备上不保证位级一致；只承诺「同一台设备、同一输入、同一轨迹」。
@@ -356,6 +426,8 @@ Chrome DevTools Protocol 截图/探针工具，不参与构建，可按需删除
 | 同角度同力度轨迹一致 | 固定步长 + 种子随机 + 确定性积分；测试逐点比对 |
 | 撞地形反弹/减速/停止 | Matter 碰撞 + 弹性/摩擦 + 滚动阻尼；静止判定 240ms |
 | 命中扣血与受击反馈 | 直击按冲击速度算伤害 + 落地爆炸溅射；定格 70ms、屏幕震动、火花粒子、飘字、击退、音效 |
-| 开始/重开/胜负提示 | 开始页（含难度）、暂停页、结算页；`R` 键与 `⟳` 随时重开 |
+| 新增「几何空间」地图 | 双平台 + 中部虚空 + 空气墙（只挡角色）；`tests/geometry.test.ts` 断言角色被拦、炮弹穿墙 |
+| 中部随机空心几何障碍 | 圆环/3–6 边形，放大→停留→缩小→消失；解析描边碰撞，环中间可穿过；撞到有粒子、音效、震屏 |
+| 开始/重开/胜负提示 | 开始页（含角色、地图、难度）、暂停页、结算页；`R` 键与 `⟳` 随时重开 |
 | 桌面与手机可玩 | 键盘 + 指针拖拽 + 大号触屏按钮；竖屏相机自动框住双方；DPR / 粒子 / 物理迭代按设备分档 |
 | GitHub Pages 子路径无 404 | `base: '/bollbolltang/'`，资源全部走构建期注入的基路径；工作流 `pages: write` + `id-token: write` |

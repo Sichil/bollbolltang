@@ -1,14 +1,16 @@
 import { muzzlePoint, simulateShot } from '../game/ballistics';
 import { getCharacter } from '../game/characters';
 import { CONFIG, type GameConfig } from '../game/config';
+import type { MapDef } from '../game/maps';
 import { clamp, degToRad } from '../game/math';
 import type { Match } from '../game/match';
 import type { FighterState, MatchEvent, Vec2 } from '../game/types';
-import { heightAt, type TerrainModel } from '../physics/terrain';
+import { outline, ringRadius, type Obstacle } from '../physics/obstacles';
+import { heightAt, isVoidX, solidRuns, type TerrainModel } from '../physics/terrain';
 import { Camera } from './camera';
 import { characterHeight, drawCharacter } from './chibi';
 import { Particles } from './particles';
-import { FONT_STACK, GROUND, HILL_FAR, HILL_NEAR, CLOUD, SKY, TEAM } from './theme';
+import { CLOUD, FONT_STACK, GROUND, HILL_FAR, HILL_NEAR, SCIFI, SKY, TEAM } from './theme';
 
 interface FloatText {
   x: number;
@@ -24,6 +26,13 @@ interface Decal {
   y: number;
   r: number;
   tone: number;
+}
+
+interface TerrainPaths {
+  from: number;
+  to: number;
+  soil: Path2D;
+  cap: Path2D;
 }
 
 function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -54,9 +63,10 @@ export class Renderer {
   private floats: FloatText[] = [];
   private decals: Decal[] = [];
   private time = 0;
+  private scifi = false;
   private dpr = 1;
   private dprCap = 2;
-  private terrainCache: { model: TerrainModel; version: number; soil: Path2D; grass: Path2D } | null = null;
+  private terrainCache: { model: TerrainModel; version: number; runs: TerrainPaths[] } | null = null;
   private guideCache: { key: string; points: Vec2[] } | null = null;
 
   constructor(
@@ -144,12 +154,34 @@ export class Renderer {
       }
       case 'bump': {
         const k = clamp(e.impact / 900, 0.2, 1);
-        this.particles.burst(e.x, e.y, Math.round(4 + k * 6), { color: 'rgba(214,190,150,0.8)', size: 3, gravity: 320, life: 0.34 }, 150 * k);
-        if (e.impact > 500) this.camera.shake(2.5, 140);
+        const obstacle = e.kind === 'obstacle';
+        const color = obstacle || this.scifi ? 'rgba(150, 240, 255, 0.9)' : 'rgba(214,190,150,0.8)';
+        this.particles.burst(e.x, e.y, Math.round(4 + k * 6), { color, size: 3, gravity: 320, life: 0.34 }, 150 * k);
+        if (obstacle) {
+          this.particles.spawn(e.x, e.y, 0, 0, {
+            color: 'rgba(126, 240, 255, 0.55)',
+            size: 18,
+            ring: true,
+            gravity: 0,
+            life: 0.32,
+          });
+        }
+        if (e.impact > 500) this.camera.shake(obstacle ? 3.5 : 2.5, 140);
         break;
       }
       case 'settle':
-        this.particles.burst(e.x, e.y, 5, { color: 'rgba(210,190,160,0.55)', size: 3, gravity: 200, life: 0.4 }, 90);
+        if (this.scifi) {
+          this.particles.burst(e.x, e.y, 6, { color: 'rgba(126, 232, 255, 0.55)', size: 3, gravity: -30, life: 0.45 }, 70);
+          this.particles.spawn(e.x, e.y, 0, 0, {
+            color: 'rgba(126, 232, 255, 0.45)',
+            size: 14,
+            ring: true,
+            gravity: 0,
+            life: 0.36,
+          });
+        } else {
+          this.particles.burst(e.x, e.y, 5, { color: 'rgba(210,190,160,0.55)', size: 3, gravity: 200, life: 0.4 }, 90);
+        }
         break;
       case 'start':
         this.reset();
@@ -170,6 +202,9 @@ export class Renderer {
     const ctx = this.ctx;
     const data = match.world.renderData(alpha);
     const state = match.state;
+    const map = match.map;
+    const scifi = map.theme === 'scifi';
+    this.scifi = scifi;
 
     const focus: Vec2 = data.shell ?? {
       x: state.turn === 'player' ? state.player.x : state.ai.x,
@@ -183,14 +218,25 @@ export class Renderer {
     );
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.drawSky();
+    if (scifi) this.drawVoidSky();
+    else this.drawSky();
 
     this.camera.apply(ctx, this.dpr);
-    this.drawClouds(match);
-    this.drawHills();
-    this.drawTerrain(match.terrain);
-    this.drawDecals();
-    this.drawWindStreaks(match.state.wind);
+    if (scifi) {
+      this.drawStars();
+      this.drawSilhouettes();
+    } else {
+      this.drawClouds(match);
+      this.drawHills();
+    }
+    this.drawTerrain(match.terrain, scifi);
+    if (scifi) {
+      this.drawVoid(map);
+      this.drawAirWalls(map);
+    }
+    this.drawDecals(scifi);
+    this.drawWindStreaks(match.state.wind, scifi);
+    this.drawObstacles(match);
     this.drawGuide(match, alpha);
     this.drawFighter(state.player, data.player.x, data.player.y, state.turn === 'player' && state.phase !== 'gameOver', match);
     this.drawFighter(state.ai, data.ai.x, data.ai.y, state.turn === 'ai' && state.phase !== 'gameOver', match);
@@ -260,6 +306,8 @@ export class Renderer {
     ctx.textBaseline = 'alphabetic';
   }
 
+  // ------------------------------------------------------------- 天空 / 背景
+
   private drawSky(): void {
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -281,6 +329,78 @@ export class Renderer {
     sun.addColorStop(1, 'rgba(255, 214, 150, 0)');
     ctx.fillStyle = sun;
     ctx.fillRect(0, 0, w, h);
+  }
+
+  /** 几何空间：近黑底 + 底部冷色辉光。 */
+  private drawVoidSky(): void {
+    const ctx = this.ctx;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, SCIFI.skyTop);
+    g.addColorStop(0.55, SCIFI.skyMid);
+    g.addColorStop(1, SCIFI.skyLow);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    const haze = ctx.createRadialGradient(w * 0.5, h * 0.94, 0, w * 0.5, h * 0.94, h * 0.92);
+    haze.addColorStop(0, SCIFI.haze);
+    haze.addColorStop(0.55, 'rgba(28, 88, 148, 0.06)');
+    haze.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  private drawStars(): void {
+    const ctx = this.ctx;
+    const { width, height } = this.cfg.world;
+    ctx.save();
+    for (let i = 0; i < 90; i++) {
+      const x = noise(i * 1.7 + 0.3) * (width + 400) - 200;
+      const y = noise(i * 3.3 + 5.7) * (height * 0.72);
+      const twinkle = 0.45 + 0.55 * Math.abs(Math.sin(this.time / 1400 + i * 0.9));
+      const size = 0.8 + noise(i * 5.1) * 1.7;
+      ctx.globalAlpha = twinkle * (0.35 + noise(i * 2.2) * 0.65);
+      ctx.fillStyle = SCIFI.star;
+      ctx.beginPath();
+      ctx.arc(x, y, size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawSilhouettes(): void {
+    const ctx = this.ctx;
+    const width = this.cfg.world.width;
+    const layers: Array<{ base: number; amp: number; freq: number; phase: number; fill: string }> = [
+      { base: 470, amp: 120, freq: 0.0021, phase: 1.2, fill: SCIFI.silhouetteFar },
+      { base: 545, amp: 74, freq: 0.0038, phase: 4.1, fill: SCIFI.silhouetteNear },
+    ];
+    ctx.save();
+    for (const l of layers) {
+      const pts: Vec2[] = [];
+      for (let x = -600; x <= width + 600; x += 96) {
+        const ridge =
+          Math.abs(Math.sin(x * l.freq + l.phase)) * l.amp + Math.sin(x * l.freq * 2.7) * l.amp * 0.18;
+        pts.push({ x, y: l.base - ridge });
+      }
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, 1300);
+      for (const p of pts) ctx.lineTo(p.x, p.y);
+      ctx.lineTo(pts[pts.length - 1].x, 1300);
+      ctx.closePath();
+      ctx.fillStyle = l.fill;
+      ctx.fill();
+
+      // 棱线发光：只描顶边，让远山看起来像发光电路板
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (const p of pts) ctx.lineTo(p.x, p.y);
+      ctx.strokeStyle = SCIFI.silhouetteEdge;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawClouds(match: Match): void {
@@ -329,63 +449,140 @@ export class Renderer {
     ctx.restore();
   }
 
-  private buildTerrainPaths(model: TerrainModel): { soil: Path2D; grass: Path2D } {
-    const { heights, spacing, sampleCount, width } = model;
-    const soil = new Path2D();
-    soil.moveTo(-600, heights[0]);
-    for (let i = 0; i < sampleCount; i++) soil.lineTo(i * spacing, heights[i]);
-    soil.lineTo(width + 600, heights[sampleCount - 1]);
-    soil.lineTo(width + 600, 1500);
-    soil.lineTo(-600, 1500);
-    soil.closePath();
+  // ------------------------------------------------------------- 地形
 
-    const grass = new Path2D();
-    grass.moveTo(-600, heights[0]);
-    for (let i = 0; i < sampleCount; i++) grass.lineTo(i * spacing, heights[i]);
-    for (let i = sampleCount - 1; i >= 0; i--) grass.lineTo(i * spacing, heights[i] + 24);
-    grass.closePath();
-    return { soil, grass };
+  private buildTerrainPaths(model: TerrainModel): TerrainPaths[] {
+    const { heights, spacing, sampleCount, width } = model;
+    return solidRuns(model).map(({ from, to }) => {
+      const x0 = from === 0 ? -600 : from * spacing;
+      const x1 = to === sampleCount - 1 ? width + 600 : to * spacing;
+
+      const soil = new Path2D();
+      soil.moveTo(x0, heights[from]);
+      for (let i = from; i <= to; i++) soil.lineTo(i * spacing, heights[i]);
+      soil.lineTo(x1, heights[to]);
+      soil.lineTo(x1, 1500);
+      soil.lineTo(x0, 1500);
+      soil.closePath();
+
+      const cap = new Path2D();
+      cap.moveTo(x0, heights[from]);
+      for (let i = from; i <= to; i++) cap.lineTo(i * spacing, heights[i]);
+      cap.lineTo(x1, heights[to]);
+      cap.lineTo(x1, heights[to] + 26);
+      for (let i = to; i >= from; i--) cap.lineTo(i * spacing, heights[i] + 26);
+      cap.lineTo(x0, heights[from] + 26);
+      cap.closePath();
+
+      return { from, to, soil, cap };
+    });
   }
 
-  private drawTerrain(model: TerrainModel): void {
-    const ctx = this.ctx;
+  private ensureTerrainPaths(model: TerrainModel): TerrainPaths[] {
     if (!this.terrainCache || this.terrainCache.model !== model || this.terrainCache.version !== model.version) {
-      this.terrainCache = { model, version: model.version, ...this.buildTerrainPaths(model) };
+      this.terrainCache = { model, version: model.version, runs: this.buildTerrainPaths(model) };
     }
-    const { soil, grass } = this.terrainCache;
+    return this.terrainCache.runs;
+  }
+
+  private drawTerrain(model: TerrainModel, scifi: boolean): void {
+    const ctx = this.ctx;
+    const runs = this.ensureTerrainPaths(model);
+
+    if (scifi) {
+      // 平台：近黑金属板 + 冷色边缘发光
+      const g = ctx.createLinearGradient(0, 520, 0, 940);
+      g.addColorStop(0, SCIFI.plateTop);
+      g.addColorStop(0.22, SCIFI.plateMid);
+      g.addColorStop(1, SCIFI.plateBottom);
+      for (const run of runs) {
+        ctx.fillStyle = g;
+        ctx.fill(run.soil);
+      }
+
+      // 台面亮带：让平台看起来是块实心板，而不是一条浮线
+      for (const run of runs) {
+        ctx.save();
+        ctx.clip(run.cap);
+        ctx.fillStyle = 'rgba(104, 198, 255, 0.2)';
+        ctx.fillRect(-600, 0, this.cfg.world.width + 1200, 1500);
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.strokeStyle = 'rgba(126, 232, 255, 0.22)';
+      ctx.lineWidth = 1.5;
+      for (const run of runs) {
+        ctx.beginPath();
+        for (let i = run.from; i <= run.to; i++) {
+          const x = i * model.spacing;
+          const y = model.heights[i] + 26;
+          if (i === run.from) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 板面刻线
+      ctx.save();
+      for (const run of runs) {
+        ctx.save();
+        ctx.clip(run.soil);
+        ctx.strokeStyle = SCIFI.plateLine;
+        ctx.lineWidth = 1;
+        for (let y = 700; y < 1240; y += 26) {
+          ctx.beginPath();
+          ctx.moveTo(-600, y);
+          ctx.lineTo(this.cfg.world.width + 600, y);
+          ctx.stroke();
+        }
+        for (let x = -600; x < this.cfg.world.width + 600; x += 64) {
+          ctx.beginPath();
+          ctx.moveTo(x, 620);
+          ctx.lineTo(x, 1240);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // 顶面霓虹边
+      this.strokeSurface(model, SCIFI.rimSoft, 7, 14);
+      this.strokeSurface(model, SCIFI.rim, 2.4, 0);
+      this.drawPlateTicks(model);
+      return;
+    }
 
     const g = ctx.createLinearGradient(0, 520, 0, 1100);
     g.addColorStop(0, GROUND.soilTop);
     g.addColorStop(0.35, GROUND.soilMid);
     g.addColorStop(1, GROUND.soilBottom);
-    ctx.fillStyle = g;
-    ctx.fill(soil);
+    for (const run of runs) {
+      ctx.fillStyle = g;
+      ctx.fill(run.soil);
+    }
 
     // 草皮：只覆盖地表以下 24px 的带状区域
     ctx.save();
-    ctx.clip(grass);
     const rg = ctx.createLinearGradient(0, 480, 0, 860);
     rg.addColorStop(0, GROUND.grassTop);
     rg.addColorStop(1, GROUND.grassBottom);
     ctx.fillStyle = rg;
-    ctx.fillRect(-600, 400, this.cfg.world.width + 1200, 560);
+    for (const run of runs) {
+      ctx.save();
+      ctx.clip(run.cap);
+      ctx.fillRect(-600, 400, this.cfg.world.width + 1200, 560);
+      ctx.restore();
+    }
     ctx.restore();
 
     // 地表高光线
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let i = 0; i < model.sampleCount; i++) {
-      const x = i * model.spacing;
-      const y = model.heights[i];
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
+    this.strokeSurface(model, 'rgba(255,255,255,0.22)', 2, 0);
 
     // 土层石子
     for (let i = 0; i < 120; i++) {
       const x = noise(i * 3.1 + 7) * this.cfg.world.width;
+      if (isVoidX(model, x)) continue;
       const depth = 40 + noise(i * 7.7 + 3) * 220;
       const y = heightAt(model, x) + depth;
       if (y > 1200) continue;
@@ -400,6 +597,7 @@ export class Renderer {
     ctx.lineWidth = 2;
     for (let i = 0; i < 90; i++) {
       const x = noise(i * 1.7 + 11) * this.cfg.world.width;
+      if (isVoidX(model, x)) continue;
       const y = heightAt(model, x);
       const h = 6 + noise(i * 4.3) * 8;
       ctx.beginPath();
@@ -409,12 +607,220 @@ export class Renderer {
     }
   }
 
-  private drawDecals(): void {
+  /** 沿地表线描一条（可带发光的）线，虚空段自然断开。 */
+  private strokeSurface(model: TerrainModel, color: string, width: number, glow: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineJoin = 'round';
+    if (glow > 0) {
+      ctx.shadowColor = SCIFI.rim;
+      ctx.shadowBlur = glow;
+    }
+    for (const run of solidRuns(model)) {
+      ctx.beginPath();
+      for (let i = run.from; i <= run.to; i++) {
+        const x = i * model.spacing;
+        const y = model.heights[i];
+        if (i === run.from) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** 几何空间的板面：贴地的细刻线与发光节点。 */
+  private drawPlateTicks(model: TerrainModel): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.strokeStyle = SCIFI.rimSoft;
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 70; i++) {
+      const x = noise(i * 2.4 + 9) * this.cfg.world.width;
+      if (isVoidX(model, x)) continue;
+      const y = heightAt(model, x);
+      const h = 5 + noise(i * 3.7) * 9;
+      ctx.globalAlpha = 0.35 + noise(i * 1.3) * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 1);
+      ctx.lineTo(x, y - h);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ------------------------------------------------------------- 虚空 / 空气墙
+
+  private drawVoid(map: MapDef): void {
+    const center = map.center;
+    if (!center) return;
+    const ctx = this.ctx;
+    const { left, right } = center;
+    const top = 520;
+
+    const g = ctx.createLinearGradient(0, top, 0, 1360);
+    g.addColorStop(0, SCIFI.voidTop);
+    g.addColorStop(0.28, SCIFI.voidMid);
+    g.addColorStop(1, SCIFI.voidBottom);
+    ctx.fillStyle = g;
+    ctx.fillRect(left - 2, top, right - left + 4, 1360 - top);
+
+    // 深渊网格：越往下越稀，制造纵深
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right - left, 1360 - top);
+    ctx.clip();
+    ctx.strokeStyle = SCIFI.grid;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 9; i++) {
+      const y = 700 + i * i * 7;
+      if (y > 1360) break;
+      ctx.globalAlpha = 1 - i / 10;
+      ctx.beginPath();
+      ctx.moveTo(left, y);
+      ctx.lineTo(right, y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    for (let x = left; x <= right; x += 54) {
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, 1360);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 两侧断崖的冷光渗漏
+    for (const x of [left, right]) {
+      const flare = ctx.createLinearGradient(x - 60, 0, x + 60, 0);
+      flare.addColorStop(0, 'rgba(60, 170, 255, 0)');
+      flare.addColorStop(0.5, 'rgba(70, 190, 255, 0.14)');
+      flare.addColorStop(1, 'rgba(60, 170, 255, 0)');
+      ctx.fillStyle = flare;
+      ctx.fillRect(x - 60, 620, 120, 420);
+    }
+  }
+
+  private drawAirWalls(map: MapDef): void {
+    const center = map.center;
+    if (!center) return;
+    const ctx = this.ctx;
+    ctx.save();
+    for (const x of [center.left, center.right]) {
+      const g = ctx.createLinearGradient(x - 26, 0, x + 26, 0);
+      g.addColorStop(0, 'rgba(48, 140, 220, 0)');
+      g.addColorStop(0.5, SCIFI.wallFill);
+      g.addColorStop(1, 'rgba(48, 140, 220, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - 26, -200, 52, 1400);
+
+      // 向上的能量流
+      ctx.save();
+      ctx.strokeStyle = SCIFI.wall;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([16, 26]);
+      ctx.lineDashOffset = (this.time / 22) % 42;
+      ctx.beginPath();
+      ctx.moveTo(x, -200);
+      ctx.lineTo(x, 1200);
+      ctx.stroke();
+      ctx.restore();
+
+      // 顶端提示：两条短横线，像门的封条
+      ctx.strokeStyle = SCIFI.rim;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.5;
+      for (const y of [300, 322]) {
+        ctx.beginPath();
+        ctx.moveTo(x - 12, y);
+        ctx.lineTo(x + 12, y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+
+  // ------------------------------------------------------------- 障碍物
+
+  private drawObstacles(match: Match): void {
+    const field = match.world.obstacles;
+    if (!field || field.list.length === 0) return;
+    const ctx = this.ctx;
+
+    for (const o of field.list) {
+      this.traceObstacle(o, 0);
+      ctx.save();
+      ctx.globalAlpha = o.opacity;
+
+      // 外发光
+      ctx.strokeStyle = SCIFI.obstacle;
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = 'rgba(126, 240, 255, 0.85)';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = o.thickness + 7;
+      ctx.globalAlpha = o.opacity * 0.22;
+      ctx.stroke();
+
+      // 描边（厚度与碰撞带一致）
+      ctx.globalAlpha = o.opacity * 0.9;
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = o.thickness;
+      ctx.stroke();
+
+      // 内侧高光
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = o.opacity;
+      ctx.strokeStyle = SCIFI.obstacleHot;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+
+      // 出现时的冲击环
+      if (o.ageMs < o.growMs) {
+        const t = o.ageMs / o.growMs;
+        ctx.save();
+        ctx.globalAlpha = (1 - t) * 0.32;
+        ctx.strokeStyle = SCIFI.obstacle;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(o.cx, o.cy, ringRadius(o) + 18 * (1 - t) + 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  private traceObstacle(o: Obstacle, inset: number): void {
+    const ctx = this.ctx;
+    const pts = outline(o);
+    ctx.beginPath();
+    if (pts.length === 0) {
+      ctx.arc(o.cx, o.cy, Math.max(0.5, ringRadius(o) + inset), 0, Math.PI * 2);
+      return;
+    }
+    pts.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+  }
+
+  // ------------------------------------------------------------- 地面装饰
+
+  private drawDecals(scifi: boolean): void {
     const ctx = this.ctx;
     for (const d of this.decals) {
       const g = ctx.createRadialGradient(d.x, d.y, 0, d.x, d.y, d.r);
-      g.addColorStop(0, 'rgba(40, 24, 12, 0.55)');
-      g.addColorStop(1, 'rgba(40, 24, 12, 0)');
+      if (scifi) {
+        g.addColorStop(0, 'rgba(12, 26, 44, 0.7)');
+        g.addColorStop(1, 'rgba(12, 26, 44, 0)');
+      } else {
+        g.addColorStop(0, 'rgba(40, 24, 12, 0.55)');
+        g.addColorStop(1, 'rgba(40, 24, 12, 0)');
+      }
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.ellipse(d.x, d.y, d.r * 1.4, d.r * 0.6, 0, 0, Math.PI * 2);
@@ -422,13 +828,16 @@ export class Renderer {
     }
   }
 
-  private drawWindStreaks(wind: number): void {
+  private drawWindStreaks(wind: number, scifi: boolean): void {
     if (Math.abs(wind) < 25) return;
     const ctx = this.ctx;
     const dir = Math.sign(wind);
     const strength = Math.min(Math.abs(wind) / 130, 1);
     ctx.save();
-    ctx.strokeStyle = `rgba(255,255,255,${0.22 + strength * 0.28})`;
+    ctx.strokeStyle = scifi
+      ? SCIFI.streak
+      : `rgba(255,255,255,${0.22 + strength * 0.28})`;
+    if (!scifi) ctx.globalAlpha = 1;
     ctx.lineWidth = 2;
     for (let i = 0; i < 14; i++) {
       const speed = 40 + strength * 180;

@@ -1,6 +1,7 @@
 import './styles.css';
 import { CHARACTERS, DEFAULT_CHARACTER_ID, isCharacterId } from './game/characters';
 import { CONFIG } from './game/config';
+import { DEFAULT_MAP_ID, getMap, isMapId, type MapId } from './game/maps';
 import { Match } from './game/match';
 import { randomSeed } from './game/rng';
 import { Camera } from './render/camera';
@@ -75,6 +76,7 @@ const sfx = new Sfx(true);
 
 const SOUND_KEY = 'boll-duel.sound';
 const CHAR_KEY = 'boll-duel.char';
+const MAP_KEY = 'boll-duel.map';
 try {
   const saved = localStorage.getItem(SOUND_KEY);
   if (saved === '0') sfx.setEnabled(false);
@@ -91,6 +93,20 @@ try {
   // 忽略
 }
 
+// 地图：URL 参数优先（方便分享/测试），其次存档，最后默认新图
+const mapParam = params.get('map');
+let selectedMap: MapId = DEFAULT_MAP_ID;
+if (isMapId(mapParam)) {
+  selectedMap = mapParam;
+} else {
+  try {
+    const savedMap = localStorage.getItem(MAP_KEY);
+    if (isMapId(savedMap)) selectedMap = savedMap;
+  } catch {
+    // 忽略
+  }
+}
+
 let autoPaused = false;
 
 // ------------------------------------------------------------------ 流程
@@ -99,12 +115,14 @@ function startGame(opts: StartOptions): void {
   screens.hide();
   sfx.unlock();
   selectedChar = opts.characterId;
+  selectedMap = opts.mapId;
   try {
     localStorage.setItem(CHAR_KEY, selectedChar);
+    localStorage.setItem(MAP_KEY, selectedMap);
   } catch {
     // 忽略
   }
-  match.start(opts.difficulty, opts.seed, opts.characterId);
+  match.start(opts.difficulty, opts.seed, opts.characterId, opts.mapId);
   camera.snap();
   renderer.reset();
   renderer.resize();
@@ -124,7 +142,7 @@ function toMenu(): void {
   match.toMenu();
   camera.snap();
   renderer.reset();
-  screens.showStart(startGame, seed, selectedChar);
+  screens.showStart(startGame, seed, selectedChar, selectedMap);
 }
 
 function togglePause(): void {
@@ -167,6 +185,7 @@ function showResult(): void {
     shots: st.shots,
     hits: st.hits,
     difficulty: st.difficulty,
+    mapName: getMap(st.mapId).name,
     onRestart: restart,
     onMenu: toMenu,
   });
@@ -283,7 +302,7 @@ function frame(now: number): void {
       el.hidden = false;
       el.textContent = [
         `FPS ${fps.toFixed(0)} · ${tier} · dpr ${renderer.dprValue.toFixed(1)}`,
-        `${st.phase} / ${st.turn} / R${st.round}`,
+        `${st.phase} / ${st.turn} / R${st.round} · ${getMap(st.mapId).name}`,
         `风 ${st.wind.toFixed(0)} · 射 ${st.shots} · 中 ${st.hits}`,
         `HP ${Math.round(st.player.hp)}/${Math.round(st.ai.hp)} · ${seed}`,
         `${Math.round(st.turn === 'player' ? st.player.angleDeg : st.ai.angleDeg)}° · 力 ${Math.round(st.turn === 'player' ? st.player.power : st.ai.power)}`,
@@ -295,7 +314,7 @@ function frame(now: number): void {
 }
 
 renderer.resize();
-screens.showStart(startGame, seed, selectedChar);
+screens.showStart(startGame, seed, selectedChar, selectedMap);
 requestAnimationFrame(frame);
 
 // 立绘提前加载；加载完成时重画选人卡片（期间显示手绘版本兜底）

@@ -1,10 +1,24 @@
 import Matter from 'matter-js';
 import { CONFIG, type GameConfig, speedForPower } from '../game/config';
 import { clamp, degToRad } from '../game/math';
+import { fighterBounds, type FighterBounds, type MapDef } from '../game/maps';
 import type { PhysicsEvent, Side, Vec2 } from '../game/types';
-import { carveCrater, heightAt, type TerrainModel } from './terrain';
+import { ObstacleField, type ObstacleProbe } from './obstacles';
+import { carveCrater, heightAt, isVoidX, solidRuns, type TerrainModel } from './terrain';
 
 const { Bodies, Body, Composite, Engine, Query } = Matter;
+
+/**
+ * 碰撞分组：空气墙只挡角色，不挡炮弹。
+ * Matter 的规则是双向的 —— a.mask & b.category 与 b.mask & a.category 都要非零。
+ */
+const CAT = {
+  /** 地形、边界墙、地面（Matter 默认分组）。 */
+  world: 0x0001,
+  fighter: 0x0002,
+  shell: 0x0004,
+  barrier: 0x0008,
+};
 
 export interface FighterRender {
   x: number;
@@ -26,6 +40,7 @@ export interface RenderData {
  *  - Matter 负责刚体运动、碰撞检测、弹性/摩擦衰减、位置修正；
  *  - 本文件把「重力 + 风力」作为弹道参数逐步施加到炮弹速度上
  *    （不依赖 Matter 的力单位换算，跨帧率一致、可复现）；
+ *  - 中部几何障碍物走解析碰撞（见 obstacles.ts），只改炮弹速度与位置；
  *  - 伤害、回合、胜负不在这里，World 只吐事实事件。
  */
 export class World {
@@ -34,13 +49,17 @@ export class World {
   terrain: TerrainModel;
   wind = 0;
 
-  private segments: Matter.Body[] = [];
+  private map: MapDef | null = null;
+  private bounds: { player: FighterBounds; ai: FighterBounds } | null = null;
+  private segments: Array<Matter.Body | null> = [];
   private walls: Matter.Body[] = [];
+  private barriers: Matter.Body[] = [];
   private fighters: Record<Side, Matter.Body>;
   private sizes!: Record<Side, { width: number; height: number }>;
   private moveDir: Record<Side, -1 | 0 | 1> = { player: 0, ai: 0 };
   private grounded: Record<Side, boolean> = { player: false, ai: false };
   private shell: Matter.Body | null = null;
+  private obstacleField: ObstacleField | null = null;
 
   private events: PhysicsEvent[] = [];
   private trail: Vec2[] = [];
@@ -72,6 +91,7 @@ export class World {
 
     this.buildTerrain();
     this.buildWalls();
+    this.buildBarriers();
     this.fighters = {
       player: this.createFighter('player'),
       ai: this.createFighter('ai'),
@@ -85,21 +105,47 @@ export class World {
     this.refreshGrounded();
   }
 
+  // ---------------------------------------------------------------- 地图
+
+  /** 设定当前地图：决定空气墙、角色活动范围与中部障碍物。需在 reset 前调用。 */
+  setMap(map: MapDef): void {
+    this.map = map;
+    this.bounds = fighterBounds(map, this.cfg);
+    this.rebuildBarriers();
+  }
+
+  get mapDef(): MapDef | null {
+    return this.map;
+  }
+
+  /** 中部随机障碍物；没有障碍物的地图返回 null。 */
+  get obstacles(): ObstacleField | null {
+    return this.obstacleField;
+  }
+
   // ---------------------------------------------------------------- 地形
 
   private buildTerrain(): void {
     const bodies: Matter.Body[] = [];
-    for (let i = 0; i < this.terrain.sampleCount - 1; i++) bodies.push(this.segmentBody(i));
-    this.segments = bodies;
+    this.segments = new Array(Math.max(0, this.terrain.sampleCount - 1)).fill(null);
+    for (const run of solidRuns(this.terrain)) {
+      for (let i = run.from; i < run.to; i++) {
+        const body = this.segmentBody(i);
+        if (!body) continue;
+        this.segments[i] = body;
+        bodies.push(body);
+      }
+    }
     Composite.add(this.engine.world, bodies);
   }
 
-  private segmentBody(i: number): Matter.Body {
+  private segmentBody(i: number): Matter.Body | null {
     const { spacing, heights } = this.terrain;
     const x0 = i * spacing;
     const y0 = heights[i];
     const x1 = (i + 1) * spacing;
     const y1 = heights[i + 1];
+    if (!Number.isFinite(y0) || !Number.isFinite(y1)) return null;
     const dx = x1 - x0;
     const dy = y1 - y0;
     const len = Math.hypot(dx, dy) || 1;
@@ -127,6 +173,32 @@ export class World {
     Composite.add(this.engine.world, this.walls);
   }
 
+  /**
+   * 中央空气墙：立在虚空两侧，只和角色分组碰撞。
+   * 炮弹的 mask 里没有 barrier 位，所以照常穿过。
+   */
+  private buildBarriers(): void {
+    const center = this.map?.center;
+    if (!center) return;
+    const { height } = this.cfg.world;
+    const thickness = 90;
+    const mask = CAT.fighter;
+    this.barriers = [center.left, center.right].map((x) =>
+      Bodies.rectangle(x, height / 2, thickness, height * 2.6, {
+        isStatic: true,
+        label: 'barrier',
+        collisionFilter: { category: CAT.barrier, mask, group: 0 },
+      }),
+    );
+    Composite.add(this.engine.world, this.barriers);
+  }
+
+  private rebuildBarriers(): void {
+    if (this.barriers.length > 0) Composite.remove(this.engine.world, this.barriers);
+    this.barriers = [];
+    this.buildBarriers();
+  }
+
   /** 地形破坏后重建受影响分段，视觉与碰撞体保持同步。 */
   private rebuildSegments(from: number, to: number): void {
     for (let i = from; i <= to; i++) {
@@ -135,7 +207,7 @@ export class World {
       Composite.remove(this.engine.world, old);
       const next = this.segmentBody(i);
       this.segments[i] = next;
-      Composite.add(this.engine.world, next);
+      if (next) Composite.add(this.engine.world, next);
     }
   }
 
@@ -146,6 +218,12 @@ export class World {
     if (!range) return false;
     this.rebuildSegments(range.from, range.to);
     return true;
+  }
+
+  private solidSegments(): Matter.Body[] {
+    const out: Matter.Body[] = [];
+    for (const s of this.segments) if (s) out.push(s);
+    return out;
   }
 
   // ---------------------------------------------------------------- 角色
@@ -175,6 +253,12 @@ export class World {
       restitution: 0,
       density: 0.002,
       label: `fighter-${side}`,
+      collisionFilter: {
+        category: CAT.fighter,
+        // 地形 / 对手 / 炮弹 / 空气墙，四类都要能碰到。
+        mask: CAT.world | CAT.fighter | CAT.shell | CAT.barrier,
+        group: 0,
+      },
     });
     Body.setInertia(body, Infinity);
     return body;
@@ -198,8 +282,9 @@ export class World {
   }
 
   private refreshGrounded(): void {
+    const segments = this.solidSegments();
     for (const side of ['player', 'ai'] as const) {
-      this.grounded[side] = Query.collides(this.fighters[side], this.segments).length > 0;
+      this.grounded[side] = Query.collides(this.fighters[side], segments).length > 0;
     }
   }
 
@@ -235,7 +320,9 @@ export class World {
       } else {
         Body.setVelocity(b, { x: clamp(v.x * 0.93, -maxVx, maxVx), y: v.y });
       }
-      const x = clamp(b.position.x, minX, maxX);
+      // 有空气墙的地图按侧收紧活动范围，角色停在墙前而不是贴着边界。
+      const bounds = this.bounds?.[side] ?? { min: minX, max: maxX };
+      const x = clamp(b.position.x, bounds.min, bounds.max);
       if (x !== b.position.x) {
         Body.setPosition(b, { x, y: b.position.y });
         Body.setVelocity(b, { x: 0, y: b.velocity.y });
@@ -274,6 +361,12 @@ export class World {
       frictionAir: shellFrictionAir,
       density: 0.002,
       label: 'shell',
+      collisionFilter: {
+        category: CAT.shell,
+        // 只和地形/对手碰撞：空气墙与中部障碍物都不走 Matter。
+        mask: CAT.world | CAT.fighter,
+        group: 0,
+      },
     });
     Body.setVelocity(shell, {
       x: (Math.cos(rad) * speed * facing) / 60,
@@ -309,6 +402,52 @@ export class World {
     this.trail = [];
     this.cur = { ...this.cur, shell: null };
     this.prev = { ...this.prev, shell: null };
+  }
+
+  /**
+   * 与中部几何障碍物的碰撞：沿本步位移做几次采样，
+   * 命中描边就把炮弹推出去并沿法线反弹（环中间是空的，可以穿过去）。
+   */
+  private bounceOffObstacles(from: Vec2, to: Vec2): void {
+    const field = this.obstacleField;
+    const shell = this.shell;
+    if (!field || !shell || field.list.length === 0) return;
+
+    const r = this.cfg.physics.shellRadius;
+    const samples = 3;
+    let hit: ObstacleProbe | null = null;
+    for (let i = 1; i <= samples; i++) {
+      const t = i / samples;
+      const px = from.x + (to.x - from.x) * t;
+      const py = from.y + (to.y - from.y) * t;
+      const found = field.probe(px, py, r);
+      if (found) {
+        hit = found;
+        break;
+      }
+    }
+    if (!hit) return;
+
+    const v = shell.velocity;
+    const vx = v.x * 60;
+    const vy = v.y * 60;
+    const speed = Math.hypot(vx, vy);
+    const dot = vx * hit.nx + vy * hit.ny;
+
+    Body.setPosition(shell, { x: hit.x, y: hit.y });
+
+    if (dot < 0) {
+      const e = this.cfg.obstacles.bumpRestitution;
+      const nx = (vx - (1 + e) * dot * hit.nx) * 0.97;
+      const ny = (vy - (1 + e) * dot * hit.ny) * 0.97;
+      const capped = Math.min(Math.hypot(nx, ny), this.cfg.physics.maxShellSpeed);
+      const k = capped / (Math.hypot(nx, ny) || 1);
+      Body.setVelocity(shell, { x: (nx * k) / 60, y: (ny * k) / 60 });
+    }
+
+    if (speed > 90) {
+      this.events.push({ type: 'shellObstacleBump', impact: speed, x: hit.x, y: hit.y });
+    }
   }
 
   private applyShellDynamics(dtMs: number): void {
@@ -360,7 +499,7 @@ export class World {
       }
     }
 
-    const terrainHits = Query.collides(shell, this.segments);
+    const terrainHits = Query.collides(shell, this.solidSegments());
     if (terrainHits.length > 0 && this.shellAgeMs > 50) {
       // 落地爆炸：弹坑/伤害由 Match 结算，这里只报事实。
       if (!this.exploded && this.lastImpactSpeed > 220) {
@@ -386,7 +525,10 @@ export class World {
     if (speed < restSpeed) this.slowMs += dtMs;
     else this.slowMs = 0;
 
-    const out = p.x < -120 || p.x > this.cfg.world.width + 120 || p.y > this.cfg.world.height + 200;
+    // 掉进中部的虚空：没落地就结束了，早点收掉，别让它一路掉到世界外
+    const fellIntoVoid = p.y > this.cfg.world.height + 40 && isVoidX(this.terrain, p.x);
+    const out =
+      fellIntoVoid || p.x < -120 || p.x > this.cfg.world.width + 120 || p.y > this.cfg.world.height + 200;
 
     if (out) {
       this.events.push({ type: 'shellOut', x: p.x, y: p.y });
@@ -409,10 +551,14 @@ export class World {
       shell: this.cur.shell ? { ...this.cur.shell } : null,
     };
 
+    const shellFrom = this.shell ? this.posOf(this.shell) : null;
+    this.obstacleField?.update(dtMs, shellFrom);
+
     this.applyFighterGravity(dtMs);
     this.applyMove();
     this.applyShellDynamics(dtMs);
     Engine.update(this.engine, dtMs);
+    if (shellFrom && this.shell) this.bounceOffObstacles(shellFrom, this.posOf(this.shell));
     this.refreshGrounded();
     this.inspectShell(dtMs);
     this.syncNow();
@@ -474,8 +620,11 @@ export class World {
     Composite.clear(this.engine.world, false, true);
     this.segments = [];
     this.walls = [];
+    this.barriers = [];
     this.buildTerrain();
     this.buildWalls();
+    this.buildBarriers();
+    this.obstacleField = this.createObstacleField(terrain.seed);
     this.fighters = {
       player: this.createFighter('player'),
       ai: this.createFighter('ai'),
@@ -494,6 +643,12 @@ export class World {
       ai: { ...this.cur.ai },
       shell: null,
     };
+  }
+
+  private createObstacleField(seed: number): ObstacleField | null {
+    const center = this.map?.center;
+    if (!this.map?.obstacles || !center) return null;
+    return new ObstacleField(this.cfg.obstacles, { left: center.left, right: center.right }, seed);
   }
 
   dispose(): void {

@@ -13,11 +13,14 @@ import { generateTerrain, type TerrainModel } from '../physics/terrain';
 import { World } from '../physics/world';
 import { planShot, type AiPlan } from './ai';
 import { DEFAULT_CHARACTER_ID, getCharacter, hitboxOf, isCharacterId, pickOpponentId } from './characters';
+import { getMap, isMapId, type MapDef } from './maps';
 
 export interface MatchOptions {
   seed: number;
   difficulty?: Difficulty;
   cfg?: GameConfig;
+  /** 地图；不传则用默认草原图（测试与旧存档都走这条）。 */
+  mapId?: string;
 }
 
 const SIDES: Side[] = ['player', 'ai'];
@@ -48,6 +51,7 @@ export class Match {
 
   private rng: Rng;
   private seed: number;
+  private mapDef: MapDef;
   private listeners = new Set<(e: MatchEvent) => void>();
 
   private resolveMs = 0;
@@ -62,9 +66,11 @@ export class Match {
     this.cfg = opts.cfg ?? CONFIG;
     this.seed = opts.seed >>> 0;
     this.rng = new Rng(this.seed);
+    this.mapDef = getMap(opts.mapId);
 
-    const terrain = generateTerrain(this.seed);
+    const terrain = generateTerrain(this.seed, { map: this.mapDef });
     this.world = new World(terrain, this.cfg);
+    this.world.setMap(this.mapDef);
 
     this.state = {
       phase: 'menu',
@@ -82,12 +88,17 @@ export class Match {
       seed: this.seed,
       playerChar: DEFAULT_CHARACTER_ID,
       aiChar: 'gpt',
+      mapId: this.mapDef.id,
     };
     this.syncFighters();
   }
 
   get terrain(): TerrainModel {
     return this.world.terrain;
+  }
+
+  get map(): MapDef {
+    return this.mapDef;
   }
 
   on(cb: (e: MatchEvent) => void): () => void {
@@ -101,7 +112,12 @@ export class Match {
 
   // ------------------------------------------------------------- 生命周期
 
-  start(difficulty: Difficulty = this.state.difficulty, seed?: number, characterId?: string): void {
+  start(
+    difficulty: Difficulty = this.state.difficulty,
+    seed?: number,
+    characterId?: string,
+    mapId?: string,
+  ): void {
     if (typeof seed === 'number') {
       this.seed = seed >>> 0;
       this.rng = new Rng(this.seed);
@@ -110,6 +126,8 @@ export class Match {
     }
     this.state.seed = this.seed;
     this.state.difficulty = difficulty;
+    if (isMapId(mapId)) this.mapDef = getMap(mapId);
+    this.state.mapId = this.mapDef.id;
 
     if (isCharacterId(characterId)) this.state.playerChar = characterId as string;
     // 同种子 + 同角色 → 对手固定，方便复现；对手总与玩家不同。
@@ -119,7 +137,10 @@ export class Match {
     this.world.setFighterSize('player', hitboxOf(getCharacter(this.state.playerChar)));
     this.world.setFighterSize('ai', hitboxOf(getCharacter(this.state.aiChar)));
 
-    const terrain = generateTerrain(this.seed);
+    // 地图决定地形（中部有无虚空）、空气墙与障碍物；同样要在 reset 之前。
+    this.world.setMap(this.mapDef);
+
+    const terrain = generateTerrain(this.seed, { map: this.mapDef });
     this.world.reset(terrain);
     this.world.wind = 0;
 
@@ -149,6 +170,7 @@ export class Match {
       this.state.difficulty,
       (this.seed * 1664525 + 1013904223) >>> 0,
       this.state.playerChar,
+      this.mapDef.id,
     );
   }
 
@@ -340,7 +362,10 @@ export class Match {
           this.emit({ type: 'blast', x: ev.x, y: ev.y });
           break;
         case 'shellTerrainBump':
-          this.emit({ type: 'bump', impact: ev.impact, x: ev.x, y: ev.y });
+          this.emit({ type: 'bump', impact: ev.impact, x: ev.x, y: ev.y, kind: 'terrain' });
+          break;
+        case 'shellObstacleBump':
+          this.emit({ type: 'bump', impact: ev.impact, x: ev.x, y: ev.y, kind: 'obstacle' });
           break;
         case 'shellSettled':
           this.emit({ type: 'settle', x: ev.x, y: ev.y });

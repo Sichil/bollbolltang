@@ -44,5 +44,32 @@ export const HILL_FAR = 'rgba(126, 176, 200, 0.55)';
 export const HILL_NEAR = 'rgba(101, 152, 176, 0.6)';
 export const CLOUD = 'rgba(255, 255, 255, 0.6)';
 
+/** 「几何空间」科幻黑配色：近黑底 + 冷色霓虹。 */
+export const SCIFI = {
+  skyTop: '#02040a',
+  skyMid: '#050a14',
+  skyLow: '#08111f',
+  haze: 'rgba(42, 132, 214, 0.16)',
+  star: 'rgba(168, 220, 255, 0.9)',
+  silhouetteFar: 'rgba(18, 34, 56, 0.9)',
+  silhouetteNear: 'rgba(9, 18, 32, 0.96)',
+  silhouetteEdge: 'rgba(80, 190, 255, 0.18)',
+  voidTop: 'rgba(8, 18, 34, 0)',
+  voidMid: 'rgba(5, 11, 21, 0.88)',
+  voidBottom: '#010307',
+  grid: 'rgba(64, 186, 255, 0.11)',
+  plateTop: '#22303f',
+  plateMid: '#0d1522',
+  plateBottom: '#03060c',
+  plateLine: 'rgba(96, 200, 255, 0.11)',
+  rim: '#67e8ff',
+  rimSoft: 'rgba(103, 232, 255, 0.28)',
+  streak: 'rgba(126, 232, 255, 0.55)',
+  wall: 'rgba(96, 208, 255, 0.42)',
+  wallFill: 'rgba(64, 168, 255, 0.1)',
+  obstacle: '#7ef0ff',
+  obstacleHot: '#eaffff',
+};
+
 export const FONT_STACK =
   '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif';

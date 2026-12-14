@@ -11,6 +11,36 @@ export interface DifficultyTuning {
   grid: number;
 }
 
+/**
+ * 中部随机几何障碍物（几何空间地图）。
+ * 节奏控制在这里：出现间隔、放大/停留/缩小三段时长、尺寸与数量上限。
+ */
+export interface ObstacleConfig {
+  /** 开局到第一个障碍出现的等待时间。 */
+  firstDelayMs: number;
+  minGapMs: number;
+  maxGapMs: number;
+  /** 放大阶段（带轻微过冲）。 */
+  growMs: number;
+  /** 满尺寸停留。 */
+  holdMs: number;
+  /** 缩小到消失。 */
+  shrinkMs: number;
+  minRadius: number;
+  maxRadius: number;
+  /** 描边厚度，也是火箭弹的碰撞带宽度。 */
+  thickness: number;
+  maxActive: number;
+  spawnTop: number;
+  spawnBottom: number;
+  /** 距离虚空边界的内缩量，避免糊到空气墙上。 */
+  edgePadX: number;
+  /** 与飞行中的炮弹保持的最小距离。 */
+  minGapToShell: number;
+  /** 撞到描边时的弹性。 */
+  bumpRestitution: number;
+}
+
 export interface GameConfig {
   world: { width: number; height: number };
   physics: {
@@ -82,6 +112,7 @@ export interface GameConfig {
   };
   camera: { portraitWidth: number; portraitHeight: number };
   effects: { hitstopMs: number; maxParticles: number; shadow: boolean };
+  obstacles: ObstacleConfig;
 }
 
 /**
@@ -174,6 +205,24 @@ export const CONFIG: GameConfig = {
   camera: { portraitWidth: 820, portraitHeight: 620 },
 
   effects: { hitstopMs: 70, maxParticles: 180, shadow: true },
+
+  obstacles: {
+    firstDelayMs: 900,
+    minGapMs: 1650,
+    maxGapMs: 2900,
+    growMs: 380,
+    holdMs: 1500,
+    shrinkMs: 520,
+    minRadius: 42,
+    maxRadius: 88,
+    thickness: 12,
+    maxActive: 2,
+    spawnTop: 330,
+    spawnBottom: 600,
+    edgePadX: 120,
+    minGapToShell: 150,
+    bumpRestitution: 0.58,
+  },
 };
 
 export function speedForPower(power: number, cfg: GameConfig): number {

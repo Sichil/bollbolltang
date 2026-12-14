@@ -1,11 +1,14 @@
 import { CHARACTERS, DEFAULT_CHARACTER_ID, getCharacter } from '../game/characters';
+import { DEFAULT_MAP_ID, MAPS, getMap, isMapId, type MapId } from '../game/maps';
 import { drawCharacter } from '../render/chibi';
+import { drawMapPreview } from '../render/mapPreview';
 import type { Difficulty, Side } from '../game/types';
 
 export interface StartOptions {
   difficulty: Difficulty;
   seed?: number;
   characterId: string;
+  mapId: MapId;
 }
 
 const DIFFICULTY_LABEL: Record<Difficulty, string> = {
@@ -24,6 +27,7 @@ export class Screens {
   private root: HTMLElement;
   private difficulty: Difficulty = 'normal';
   private characterId: string = DEFAULT_CHARACTER_ID;
+  private mapId: MapId = DEFAULT_MAP_ID;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -50,8 +54,14 @@ export class Screens {
     if (el) el.addEventListener('click', fn);
   }
 
-  showStart(onStart: (opts: StartOptions) => void, seed?: number, selectedId?: string): void {
+  showStart(
+    onStart: (opts: StartOptions) => void,
+    seed?: number,
+    selectedId?: string,
+    selectedMapId?: string,
+  ): void {
     if (selectedId && CHARACTERS.some((c) => c.id === selectedId)) this.characterId = selectedId;
+    if (isMapId(selectedMapId)) this.mapId = selectedMapId;
 
     const buttons = (['simple', 'normal', 'hard'] as Difficulty[])
       .map(
@@ -71,6 +81,15 @@ export class Screens {
       </button>`,
     ).join('');
 
+    const mapCards = MAPS.map(
+      (m) => `
+      <button class="map-card ${m.id === this.mapId ? 'is-selected' : ''}" data-map="${m.id}" title="${m.tagline}">
+        <canvas class="map-canvas" data-mapcanvas="${m.id}" aria-hidden="true"></canvas>
+        <b>${m.name}</b>
+        <small>${m.hint}</small>
+      </button>`,
+    ).join('');
+
     this.open(
       'start',
       `
@@ -82,6 +101,9 @@ export class Screens {
         <p class="section-label">选择角色</p>
         <div class="char-row" role="group" aria-label="选择角色">${cards}</div>
         ${CHARACTERS.length > 4 ? '<p class="char-hint">← 左右滑动查看更多角色 →</p>' : ''}
+
+        <p class="section-label">地图</p>
+        <div class="map-row" role="group" aria-label="选择地图">${mapCards}</div>
 
         <p class="section-label">难度</p>
         <div class="difficulty-row" role="group" aria-label="难度">${buttons}</div>
@@ -109,6 +131,7 @@ export class Screens {
     );
 
     this.paintCharacterCards();
+    this.paintMapCards();
     this.scrollSelectedIntoView();
 
     this.root.querySelectorAll<HTMLElement>('[data-diff]').forEach((el) => {
@@ -129,8 +152,23 @@ export class Screens {
       });
     });
 
+    this.root.querySelectorAll<HTMLElement>('[data-map]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const id = el.dataset.map;
+        if (!isMapId(id)) return;
+        this.mapId = getMap(id).id;
+        this.root.querySelectorAll('[data-map]').forEach((b) => b.classList.remove('is-selected'));
+        el.classList.add('is-selected');
+      });
+    });
+
     this.bind('#start-btn', () =>
-      onStart({ difficulty: this.difficulty, seed, characterId: this.characterId }),
+      onStart({
+        difficulty: this.difficulty,
+        seed,
+        characterId: this.characterId,
+        mapId: this.mapId,
+      }),
     );
   }
 
@@ -138,6 +176,7 @@ export class Screens {
   repaintCharacters(): void {
     if (this.root.dataset.screen !== 'start') return;
     this.paintCharacterCards();
+    this.paintMapCards();
   }
 
   private scrollSelectedIntoView(): void {
@@ -175,6 +214,22 @@ export class Screens {
     });
   }
 
+  /** 在开始页把每张地图的缩略图画进卡片。 */
+  private paintMapCards(): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.root.querySelectorAll<HTMLCanvasElement>('canvas[data-mapcanvas]').forEach((cv) => {
+      const rect = cv.getBoundingClientRect();
+      const w = Math.max(120, Math.round(rect.width) || 168);
+      const h = Math.max(48, Math.round(rect.height) || 62);
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      const ctx = cv.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawMapPreview(ctx, getMap(cv.dataset.mapcanvas), w, h);
+    });
+  }
+
   showPause(onResume: () => void, onRestart: () => void, onMenu: () => void): void {
     this.open(
       'pause',
@@ -201,12 +256,16 @@ export class Screens {
     shots: number;
     hits: number;
     difficulty: Difficulty;
+    mapName?: string;
     onRestart: () => void;
     onMenu: () => void;
   }): void {
     const win = opts.winner === 'player';
     const title = opts.winner === null ? '同归于尽' : win ? '胜利！' : '惜败…';
     const emoji = opts.winner === null ? '💥' : win ? '🏆' : '💪';
+    const meta = opts.mapName
+      ? `${opts.mapName} · 难度：${DIFFICULTY_LABEL[opts.difficulty]}`
+      : `难度：${DIFFICULTY_LABEL[opts.difficulty]}`;
 
     this.open(
       'result',
@@ -214,7 +273,7 @@ export class Screens {
       <div class="panel panel-small">
         <div class="result-emoji">${emoji}</div>
         <h2 class="${win ? 'win' : 'lose'}">${title}</h2>
-        <p class="subtitle">难度：${DIFFICULTY_LABEL[opts.difficulty]}</p>
+        <p class="subtitle">${meta}</p>
         <ul class="stats">
           <li><span>回合</span><b>${opts.round}</b></li>
           <li><span>发射</span><b>${opts.shots}</b></li>
